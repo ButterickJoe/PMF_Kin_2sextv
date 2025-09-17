@@ -1,0 +1,168 @@
+
+future::plan("multisession", workers = 10)
+`%do%` <- foreach::`%do%`
+
+oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
+
+  # Extract results using efficient indexing
+  Q_seq <- seq_len(Q)
+  Q_seq2 <- (Q + 1):(2*Q)
+
+  # Pre-compute all time variables once
+  time_numeric <- as.numeric(time)
+  time_mother_foc <- time_numeric - y
+  time_mother_foc_ch <- as.character(time_mother_foc)
+
+  # Cache max fertile age calculation
+  max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0))
+  padding_time <- time_numeric - 2 * max_age_fertile
+
+  # Optimize padding logic with vectorized operations
+  if(padding_time < as.numeric(ffvecs[[1]][["year"]])) {
+    backcast_time <- as.numeric(ffvecs[[1]][["year"]]) - padding_time
+    if(backcast_time > 0) {
+      padding <- backcast_time
+      # Vectorized padding creation using lapply (faster than for loop)
+      create_padding <- function(base_list, yr_offset) {
+        lapply(seq_len(padding + 1), function(yr_back) {
+          pad_item <- base_list[[1]]
+          pad_item[["year"]] <- pad_item[["year"]] - (yr_offset + yr_back - 1)
+        })
+      }
+      pad_mv1 <- rev(create_padding(mfvecs, 1)); pad_mv2 <- rev(create_padding(mmvecs, 1))
+      pad_fv1 <- rev(create_padding(ffvecs, 1)); pad_fv2 <- rev(create_padding(fmvecs, 1))
+      mfvecs <- c(pad_mv1, mfvecs); mmvecs <- c(pad_mv2, mmvecs); ffvecs <- c(pad_fv1, ffvecs); fmvecs <- c(pad_fv2, fmvecs)
+    }
+  }
+
+  # Pre-compute reproduction probabilities
+  time_dep_repro_probs <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, FALSE, NULL)
+  female_line <- time_dep_repro_probs[[1]]; male_line <- time_dep_repro_probs[[2]]
+
+  # Create lookup table for time indices (major optimization)
+  year_lookup <- setNames(seq_along(female_line), sapply(female_line, function(x) as.character(x[["year"]])))
+  t_focal_born_index <- year_lookup[time_mother_foc_ch]
+  probable_ages_of_b2 <- female_line[[t_focal_born_index]][["mother_prob"]]
+  actual_ages_of_b2 <- which(probable_ages_of_b2 > 0) - 1
+
+  # Pre-allocate result structure
+  list_a_unique <- vector("list", 2)
+
+  # Pre-compute all time-related values outside loops
+  s1_range_len <- length(s1_range)
+  time_gran_oa_values <- time_numeric - s1_range
+  time_gran_oa_ch_values <- as.character(time_gran_oa_values)
+
+  # Create comprehensive lookup tables using base R
+  unique_times <- unique(time_gran_oa_ch_values)
+  newborn_oaunt_cache <- setNames(vector("list", length(unique_times)), unique_times)
+  newborn_ounc_cache <- setNames(vector("list", length(unique_times)), unique_times)
+  for(time_val in unique_times) {
+    idx <- year_lookup[time_val]
+    if(!is.na(idx) && idx <= length(ffvecs)) {
+      newborn_oaunt_cache[[time_val]] <- fert_dists(ffvecs[[idx]][["f_vec"]], Q, birth_ratio, sex_producer = "Female", sex_offspring = "Female")
+      newborn_ounc_cache[[time_val]] <- fert_dists(ffvecs[[idx]][["f_vec"]], Q, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
+    }
+  }
+
+  # Pre-compute death probabilities for all s1_range values
+  U_prob_aunt_cache <- lapply(seq_along(s1_range), function(j) {
+    s1 <- s1_range[j]
+    time_gran_oa_ch <- time_gran_oa_ch_values[j]
+    U_kin_death(0, s1-1, list(mfvecs, mmvecs), time_gran_oa_ch, Q)
+  })
+
+  # Process both sexes with vectorized operations
+  foreach(sex_idx = 1:2) %do% {
+    sex_type <- c("f", "m")[sex_idx]
+
+    # Get probable ages based on sex
+    probable_ages_of_b1 <- if(sex_type == "f") {
+      female_line[[t_focal_born_index]][["mother_prob"]]
+    } else {
+      male_line[[t_focal_born_index]][["father_prob"]]
+    }
+    actual_ages_of_b1 <- which(probable_ages_of_b1 > 0) - 1
+
+    # Create combinations
+    combs_df <- expand.grid(age_b1_focal = actual_ages_of_b1, age_b2_b1 = actual_ages_of_b2, stringsAsFactors = FALSE)
+
+    # Vectorized
+    combs_df$prob_mother <- probable_ages_of_b1[combs_df$age_b1_focal + 1]
+    combs_df$time_b2_b1 <- time_numeric - (y + combs_df$age_b1_focal)
+    combs_df$time_b2_b1_ch <- as.character(combs_df$time_b2_b1)
+
+    # Vectorized probability
+    unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
+    time_indices_b2 <- setNames(year_lookup[unique_times_b2], unique_times_b2)
+
+    # Vectorized probability
+    combs_df$prob_gran <- vapply(seq_len(nrow(combs_df)), function(i) {
+      time_ch <- combs_df$time_b2_b1_ch[i]
+      age_b2 <- combs_df$age_b2_b1[i]
+      idx <- time_indices_b2[time_ch]
+      if(!is.na(idx) && idx <= length(female_line)) {
+        female_line[[idx]][["mother_prob"]][age_b2 + 1]
+      } else {
+        0
+      }
+    }, numeric(1))
+    n_combs <- nrow(combs_df)
+    #
+    prob_products <- combs_df$prob_mother * combs_df$prob_gran
+    rho_probs <- Matrix::Matrix(matrix(prob_products, nrow = 1), sparse = TRUE)
+    rho_probs_mat <- Matrix::Matrix(matrix(1, nrow = 2*Q, ncol = 1), sparse = TRUE) %*% rho_probs
+    # Pre-allocate
+    dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = 2*Q, ncol = n_combs), sparse = TRUE)
+    dist_mat_gran[c(1, 1 + Q), ] <- 1
+    # Extract vectors for vectorized operations
+    b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
+    time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
+    # Conditioning loop
+    foreach::foreach(i = seq_len(n_combs)) %do% {
+      ## conditional ages of mother and grandmother in ancestral sequence
+      b_2con <- b2_vals[i]; b_1con <- b1_vals[i]
+      ## Given above sequence, the time period when grandmother has mother (or father if male line)
+      time_gran_mother_ch_i <- time_gran_mother_ch_vals[i]
+      # Possible ages grandmother at older aunt
+      ages_gran_oa <- b_2con + b_1con - s1_range + y
+      # list of age-specific older aunts, the total of which is the convolution of indidivuals
+      list_oa <- lapply(seq_along(s1_range), function(j) {
+        s1 <- s1_range[j] ## age of aunt
+        time_gran_oa_ch <- time_gran_oa_ch_values[j] # time when gran had aunt
+        age_gran_oa <- ages_gran_oa[j] # age of gran at event (birth of aunt)
+        U_prob_aunt <- U_prob_aunt_cache[[j]] # prob aunt survives from birth to s1
+        # Cached values here
+        newborn_oaunt <- newborn_oaunt_cache[[time_gran_oa_ch]] # age-specific offspring pmf for aunt to female newborns, time deps
+        newborn_ounc <- newborn_ounc_cache[[time_gran_oa_ch]] # age-specific offspring pmf for aunt to male newborns, time deps
+        if( (age_gran_oa %in% b2_vals && s1 > y + b_1con) ) { # filter to fertile gran
+          older_aunt_at_birth <- newborn_oaunt[[(age_gran_oa+1)]]
+          older_uncle_at_birth <- newborn_ounc[[(age_gran_oa+1)]]
+          older_puncles <- c(older_aunt_at_birth, older_uncle_at_birth) ## sex-structued pmfs of newborn aunts
+          pp <- U_prob_aunt %*% older_puncles ## surved to age s1
+        } else {
+          pp <- rep(c(c(1, rep(0, Q-1)), c(1, rep(0, Q-1)))) # no event
+        }
+        return(list("aunts" = pp[Q_seq], "uncles" = pp[Q_seq2]))
+      })
+      aunts_over_s1 <- lapply(1:length(list_oa), function(x){list_oa[[x]][["aunts"]]})
+      uncles_over_s1 <- lapply(1:length(list_oa), function(x){list_oa[[x]][["uncles"]]})
+      tot_aunts <- convoluion_nth(length(aunts_over_s1), aunts_over_s1)
+      tot_uncles <- convoluion_nth(length(uncles_over_s1), uncles_over_s1)
+      dist_mat_gran[, i] <- c(tot_aunts, tot_uncles) ## convoution of ages in s1_range gives total pmf (still conditional on b1,b2)
+    }
+    # Sum over the conditionals for each line of ascent (i.e., the female and male lines are deffo independent)
+    matrix_result <- as.vector((rho_probs_mat * dist_mat_gran) %*% rep(1, ncol(dist_mat_gran)))
+    list_a_unique[[sex_idx]] <- matrix_result
+  }
+
+  pmf_f_ff <- list_a_unique[[1]][Q_seq] ## aunts born from mother's mother
+  pmf_m_ff <- list_a_unique[[1]][Q_seq2] ## uncles born from mother's mother
+  pmf_f_mf <- list_a_unique[[2]][Q_seq] ## aunts born from father's mother
+  pmf_m_mf <- list_a_unique[[2]][Q_seq2] ## uncles born from father's mother
+  # lines of ascent are independent: if we go up through mother, we have different probable outcomes than if we go through father.
+  # This means the overall sex-specific pmfs can be convolved over lines of ascent
+  fem_aunts <- convoluion_nth(2, list(pmf_f_ff, pmf_f_mf)) ## convolve lines of ascent --> overall females
+  male_aunts <- convoluion_nth(2, list(pmf_m_ff, pmf_m_mf)) ## convolve lines of ascent
+  return(c(fem_aunts, male_aunts))
+}
