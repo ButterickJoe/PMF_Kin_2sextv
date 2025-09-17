@@ -2,6 +2,23 @@
 
 
 
+#' Title
+#'
+#' @param y
+#' @param s1_range
+#' @param mfvecs
+#' @param mmvecs
+#' @param ffvecs
+#' @param fmvecs
+#' @param Q
+#' @param birth_ratio
+#' @param time
+#' @param combined_sex
+#'
+#' @return
+#' @export
+#'
+#' @examples
 ys_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time, combined_sex = FALSE) {
   # siblings younger than Focal
   if (y <= min(s1_range)) { stop("Younger siblings has to be strictly younger") }
