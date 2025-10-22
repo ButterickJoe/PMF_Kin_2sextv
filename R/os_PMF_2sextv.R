@@ -1,6 +1,22 @@
 
 
 
+#' Title Older siblings probability mass function
+#'
+#' @param y Scalar. Age of Focal individual
+#' @param s1_range Vector. Age range of Focal's older siblings
+#' @param mfvecs List. Time-dependent list of age-specific mortality rates for females
+#' @param mmvecs List. Time-dependent list of age-specific mortality rates for males
+#' @param ffvecs List. Time-dependent list of age-specific fertility rates for females
+#' @param fmvecs List. Time-dependent list of age-specific fertility rates for males
+#' @param Q Scalar. Maximum number of kin-type: here the maximum number of female/male older siblings (e.g., << Q brothers)
+#' @param birth_ratio Scalar. Ratio of male to females born
+#' @param time Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")
+#' @param combined_sex Boolean. If TRUE we combine sisters and brothers; if FALSE we return both vectors.
+#'
+#' @return Vector: if combined = TRUE and overll pmf of the number of older siblings; if FALSE pmfs for sisters and brothers
+#' @export
+#'
 os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time, combined_sex = FALSE) {
   # Check siblings are older than Focal
   if (y >= max(s1_range)) { stop("Older siblings have to be strictly older")  }

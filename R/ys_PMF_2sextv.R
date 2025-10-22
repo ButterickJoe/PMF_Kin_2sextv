@@ -2,23 +2,22 @@
 
 
 
-#' Title
+#' Title Younger siblings probability mass function
 #'
-#' @param y
-#' @param s1_range
-#' @param mfvecs
-#' @param mmvecs
-#' @param ffvecs
-#' @param fmvecs
-#' @param Q
-#' @param birth_ratio
-#' @param time
-#' @param combined_sex
+#' @param y Scalar. Age of Focal individual
+#' @param s1_range Vector. Age range of Focal's younger siblings
+#' @param mfvecs List. Time-dependent list of age-specific mortality rates for females
+#' @param mmvecs List. Time-dependent list of age-specific mortality rates for males
+#' @param ffvecs List. Time-dependent list of age-specific fertility rates for females
+#' @param fmvecs List. Time-dependent list of age-specific fertility rates for males
+#' @param Q Scalar. Maximum number of kin-type: here the maximum number of female/male younger siblings (e.g., << Q brothers)
+#' @param birth_ratio Scalar. Ratio of male to females born
+#' @param time Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")
+#' @param combined_sex Boolean. If TRUE we combine sisters and brothers; if FALSE we return both vectors.
 #'
-#' @return
+#' @return Vector: if combined = TRUE and overll pmf of the number of younger siblings; if FALSE pmfs for sisters and brothers
 #' @export
 #'
-#' @examples
 ys_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time, combined_sex = FALSE) {
   # siblings younger than Focal
   if (y <= min(s1_range)) { stop("Younger siblings has to be strictly younger") }
