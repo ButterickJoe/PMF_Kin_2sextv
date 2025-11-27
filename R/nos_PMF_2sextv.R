@@ -151,14 +151,19 @@ nos_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
         mum_age_os <- mum_age_os_values[k]
         age_sibs_have_niece <- s1 - s2
         time_os_have_niece_ch <- as.character(time_nibs_born)
+
+        # Mother has os
         f_vec <- fvec_lookup[[time_mother_os_ch]]$f_vec
         newborn_osis_all <- fert_dists(f_vec, Q, birth_ratio, sex_producer = "Female", sex_offspring = "Female")
         newborn_obro_all <- fert_dists(f_vec, Q, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
         older_sibs_at_birth <- c(newborn_osis_all[[1L + mum_age_os]], newborn_obro_all[[1L + mum_age_os]])
-        # 2. Survival to Reproduction (older_sibs_at_reproduction)
+
+
+        # Survival of os to reproduction (older_sibs_at_reproduction)
         U_sibs <- U_kin_death(0L, age_sibs_have_niece - 1L, list(mfvecs, mmvecs), time_mother_os_ch, Q)
         older_sibs_at_reproduction <- U_sibs %*% older_sibs_at_birth
-        # 3. Fertility (Q_sibs) and Niece/Nephew PMF (O(1) Lookup)
+
+        # Fertility (Q_sibs) and Niece/Nephew PMF (O(1) Lookup)
         current_dataF <- sibs_off_Qs_F[[time_os_have_niece_ch]]
         current_dataM <- sibs_off_Qs_M[[time_os_have_niece_ch]]
         q_data_indexF <- current_dataF$age_map[[as.character(age_sibs_have_niece)]]
@@ -177,11 +182,14 @@ nos_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
         sis_reprod_nephew <- Q_sibsF$Q_sis_nephew %*% older_sibs_at_reproduction[Q_seq]
         bro_reprod_nephew <- Q_sibsM$Q_bro_nephew %*% older_sibs_at_reproduction[Q_seq2]
         newborn_nephew <- convoluion_nth(2, list(sis_reprod_nephew, bro_reprod_nephew))
+
         return(list(niece = newborn_niece, nephew = newborn_nephew))
-      }) # End of inner lapply (k loop replacement)
+      })
       # Final convolution for this s2 (j)
-      niece_list <- lapply(sibling_contributions, "[[", "niece"); nephew_list <- lapply(sibling_contributions, "[[", "nephew")
-      tot_niece <- convoluion_nth(length(niece_list), niece_list); tot_neph <- convoluion_nth(length(nephew_list), nephew_list)
+      niece_list <- lapply(sibling_contributions, "[[", "niece")
+      nephew_list <- lapply(sibling_contributions, "[[", "nephew")
+      tot_niece <- convoluion_nth(length(niece_list), niece_list)
+      tot_neph <- convoluion_nth(length(nephew_list), nephew_list)
       # Apply survival to age s2 (niece/nephew)
       survived_nibs <- u_prob_nos_list[[j]] %*% c(tot_niece, tot_neph)
       nibs_list[[(1+length(nibs_list))]] <- survived_nibs
