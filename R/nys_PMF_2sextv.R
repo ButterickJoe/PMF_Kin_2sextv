@@ -36,7 +36,7 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
 
   # --- Backcasting/Padding Time-Variant Rates ---
   first_year <- as.numeric(ffvecs[[1]][["year"]])
-  boundary_time <- time_numeric - max_s2
+  boundary_time <- time_numeric - (50 + max_s2)
 
   if (boundary_time < first_year) {
     padding <- first_year - boundary_time
@@ -53,12 +53,19 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
   for (i in seq_along(ffvecs)) {
     fvec_lookup[[as.character(ffvecs[[i]][["year"]])]] <- list(index = i, f_vec = ffvecs[[i]][["f_vec"]])
   }
-
+  mvec_lookup <- new.env(hash = TRUE, size = length(fmvecs))
+  for (i in seq_along(fmvecs)) {
+    mvec_lookup[[as.character(fmvecs[[i]][["year"]])]] <- list(index = i, f_vec = fmvecs[[i]][["f_vec"]])
+  }
   # Find the maternal age distribution
   probable_ages_result <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, filter = TRUE, time = time_mother_foc_ch)
   probable_ages_of_mothering <- probable_ages_result[[1]][["mother_prob"]]
   actual_ages_of_mothering <- which(probable_ages_of_mothering > 0) - 1L
   n_ages <- length(actual_ages_of_mothering)
+
+  probable_ages_of_fathering <- probable_ages_result[[2]][["father_prob"]]
+  actual_ages_of_fathering <- which(probable_ages_of_fathering > 0) - 1L
+  n_ages_m <- length(actual_ages_of_fathering)
 
   # Pre-calculate rho_probs and initialize dist_mat_mum
   rho_probs_vec <- probable_ages_of_mothering[actual_ages_of_mothering + 1L]
@@ -83,28 +90,41 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
   for (idx in seq_len(n_ages)) {
     age_to_index_map[[as.character(actual_ages_of_mothering[idx])]] <- idx
   }
+  age_to_index_map_male <- new.env(hash = TRUE, size = n_ages_m)
+  for (idx in seq_len(n_ages_m)) {
+    age_to_index_map_male[[as.character(actual_ages_of_fathering[idx])]] <- idx
+  }
 
   # 2. Pre-calculate Q_matrices and store them with the index map for O(1) access
-  sibs_off_Qs <- new.env(hash = TRUE, size = length(unique(time_ys_nys_ch_values)))
+  sibs_off_Qs_F <- new.env(hash = TRUE, size = length(unique(time_ys_nys_ch_values)))
+  sibs_off_Qs_M <- new.env(hash = TRUE, size = length(unique(time_ys_nys_ch_values)))
   unique_times_ys_rep <- unique(time_ys_nys_ch_values)
 
   for (time_ch in unique_times_ys_rep) {
-    lookup_result <- fvec_lookup[[time_ch]]
-    if (!is.null(lookup_result)) {
-      f_vec <- lookup_result$f_vec
+    lookup_result_f <- fvec_lookup[[time_ch]]; lookup_result_m <- mvec_lookup[[time_ch]]
 
+    if (!is.null(lookup_result_f)) {
+      f_vec <- lookup_result_f$f_vec
       Q_data <- lapply(actual_ages_of_mothering, function(age) {
         Q_ff <- Q_matrix(age, Q, f_vec, birth_ratio, sex_producer = "Female", sex_offspring = "Female")
         Q_fm <- Q_matrix(age, Q, f_vec, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
-        Q_mf <- Q_matrix(age, Q, f_vec, birth_ratio, sex_producer = "Male", sex_offspring = "Female")
-        Q_mm <- Q_matrix(age, Q, f_vec, birth_ratio, sex_producer = "Male", sex_offspring = "Male")
-        list(Q_sis_neice = Q_ff, Q_sis_nephew = Q_fm,
-             Q_bro_niece = Q_mf, Q_bro_nephew = Q_mm)
+        list(Q_sis_neice = Q_ff, Q_sis_nephew = Q_fm)
       })
-
-      sibs_off_Qs[[time_ch]] <- list(Q_data = Q_data, age_map = age_to_index_map)
+      sibs_off_Qs_F[[time_ch]] <- list(Q_data = Q_data, age_map = age_to_index_map)
+    }
+    if (!is.null(lookup_result_m)) {
+      m_vec <- lookup_result_m$f_vec
+      Q_data <- lapply(actual_ages_of_fathering, function(age) {
+        Q_mf <- Q_matrix(age, Q, m_vec, birth_ratio, sex_producer = "Male", sex_offspring = "Female")
+        Q_mm <- Q_matrix(age, Q, m_vec, birth_ratio, sex_producer = "Male", sex_offspring = "Male")
+        list(Q_bro_niece = Q_mf, Q_bro_nephew = Q_mm)
+      })
+      sibs_off_Qs_M[[time_ch]] <- list(Q_data = Q_data, age_map = age_to_index_map_male)
     }
   }
+  Q_no_rep <- matrix(0, Q, Q)
+  Q_no_rep[1,] <- 1
+
   # Summing over conditional ages of mother at Focal (b_foc)
   for (i in seq_len(n_ages)) {
     mum_age_foc <- actual_ages_of_mothering[i]
@@ -129,27 +149,27 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
         age_sibs_have_niece <- s1 - s2
         time_ys_have_niece_ch <- as.character(time_nibs_born)
         f_vec <- fvec_lookup[[time_mother_ys_ch]]$f_vec
-
         mother_at_ys <- U_kin_death(mum_age_foc, mum_age_ys - 1L, list(mfvecs, mfvecs), time_mother_foc_ch, Q) %*% rep(c(0, 1, rep(0, Q-2)), 2)
         Q_sis <- Q_matrix(mum_age_ys, Q, f_vec, birth_ratio, sex_producer = "Female", sex_offspring = "Female")
         Q_bro <- Q_matrix(mum_age_ys, Q, f_vec, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
-
         younger_sibs_at_birth <- c(Q_sis %*% mother_at_ys[Q_seq] , Q_bro %*% mother_at_ys[Q_seq])
-
-        # 2. Survival to Reproduction (older_sibs_at_reproduction)
+        # Survival to produce niece/nephs
         U_sibs <- U_kin_death(0L, age_sibs_have_niece - 1L, list(mfvecs, mmvecs), time_mother_ys_ch, Q)
         younger_sibs_at_reproduction <- U_sibs %*% younger_sibs_at_birth
         # 3. Fertility (Q_sibs) and Niece/Nephew PMF (O(1) Lookup)
-        current_data <- sibs_off_Qs[[time_ys_have_niece_ch]]
-        q_data_index <- current_data$age_map[[as.character(age_sibs_have_niece)]]
-        Q_sibs <- current_data$Q_data[[q_data_index]]
+        current_dataF <- sibs_off_Qs_F[[time_ys_have_niece_ch]]; current_dataM <- sibs_off_Qs_M[[time_ys_have_niece_ch]]
+        q_data_indexF <- current_dataF$age_map[[as.character(age_sibs_have_niece)]]; q_data_indexM <- current_dataM$age_map[[as.character(age_sibs_have_niece)]]
+        if(!is.null(q_data_indexF)){Q_sibsF <- current_dataF$Q_data[[q_data_indexF]] }
+        else{Q_sibsF <- list(Q_sis_neice = Q_no_rep, Q_sis_nephew = Q_no_rep)}
+        if(!is.null(q_data_indexM)){Q_sibsM <- current_dataM$Q_data[[q_data_indexM]] }
+        else{Q_sibsM <- list(Q_bro_niece = Q_no_rep, Q_bro_nephew = Q_no_rep)}
         # Niece (Female offspring)
-        sis_reprod_niece <- Q_sibs$Q_sis_neice %*% younger_sibs_at_reproduction[Q_seq]
-        bro_reprod_niece <- Q_sibs$Q_bro_niece %*% younger_sibs_at_reproduction[Q_seq2]
+        sis_reprod_niece <- Q_sibsF$Q_sis_neice %*% younger_sibs_at_reproduction[Q_seq]
+        bro_reprod_niece <- Q_sibsM$Q_bro_niece %*% younger_sibs_at_reproduction[Q_seq2]
         newborn_niece <- convoluion_nth(2, list(sis_reprod_niece, bro_reprod_niece))
         # Nephew (Male offspring)
-        sis_reprod_nephew <- Q_sibs$Q_sis_nephew %*% younger_sibs_at_reproduction[Q_seq]
-        bro_reprod_nephew <- Q_sibs$Q_bro_nephew %*% younger_sibs_at_reproduction[Q_seq2]
+        sis_reprod_nephew <- Q_sibsF$Q_sis_nephew %*% younger_sibs_at_reproduction[Q_seq]
+        bro_reprod_nephew <- Q_sibsM$Q_bro_nephew %*% younger_sibs_at_reproduction[Q_seq2]
         newborn_nephew <- convoluion_nth(2, list(sis_reprod_nephew, bro_reprod_nephew))
         return(list(niece = newborn_niece, nephew = newborn_nephew))
       }) # End of inner lapply (k loop replacement)
