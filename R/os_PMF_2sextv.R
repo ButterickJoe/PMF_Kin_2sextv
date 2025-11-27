@@ -1,7 +1,4 @@
-
-
-
-#' Title Older siblings probability mass function
+#' Title Older siblings probability mass function (Refactored)
 #'
 #' @param y Scalar. Age of Focal individual
 #' @param s1_range Vector. Age range of Focal's older siblings
@@ -16,118 +13,166 @@
 #'
 #' @return Vector: if combined = TRUE and overll pmf of the number of older siblings; if FALSE pmfs for sisters and brothers
 #' @export
-#'
 os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time, combined_sex = FALSE) {
-  # Check siblings are older than Focal
-  if (y >= max(s1_range)) { stop("Older siblings have to be strictly older")  }
-  # selecting males and females from the vectors!
+
+  # --- Initial Setup and Validation ---
+  if (y >= max(s1_range)) { stop("Older siblings have to be strictly older") }
+
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1L):(2L * Q); Q2 <- 2L * Q
-  max_s1 <- max(s1_range); s1_range_len <- length(s1_range) # max and length of ages of siblings
-  # Convert time to numeric values, and establish year of Focal's birth. This grounds time-variations.
-  time_numeric <- as.numeric(time); time_mother_foc <- time_numeric - y; time_mother_foc_ch <- as.character(time_mother_foc)
-  # Do we need to pad years before our first time period -- i.e., the assumption of a stable demography before t_0
-  # This can be avoided by extending "input data"
+  max_s1 <- max(s1_range)
+
+  # Convert time to numeric values, and establish year of Focal's birth
+  time_numeric <- as.numeric(time)
+  time_mother_foc_ch <- as.character(time_numeric - y)
+
+  # --- Internal Padding Function (Vectorized) ---
+  create_padding_optimized <- function(base_list, padding) {
+    base_item <- base_list[[1]]; base_year <- base_item[["year"]]
+    years <- base_year - seq_len(padding)
+
+    # Use lapply to generate the padding list in a vectorized manner
+    pad_list <- lapply(years, function(yr) {
+      item <- base_item
+      item[["year"]] <- yr
+      return(item)
+    })
+    return(rev(pad_list))
+  }
+
+  # --- Backcasting/Padding Time-Variant Rates ---
   first_year <- as.numeric(ffvecs[[1]][["year"]])
   boundary_time <- time_numeric - max_s1
+
   if (boundary_time < first_year) {
-    backcast_time <- first_year - max_s1
-    if (backcast_time > 0) {
-      padding <- backcast_time
-      create_padding_optimized <- function(base_list) {
-        base_item <- base_list[[1]]; base_year <- base_item[["year"]]
-        pad_list <- vector("list", padding + 1L)
-        years <- base_year - seq_len(padding + 1L)
-        for (i in seq_along(pad_list)) {
-          pad_list[[i]] <- base_item; pad_list[[i]][["year"]] <- years[i]
-        }
-        return(rev(pad_list))
-      }
-      pad_mv1 <- create_padding_optimized(mfvecs); pad_mv2 <- create_padding_optimized(mmvecs)
-      pad_fv1 <- create_padding_optimized(ffvecs); pad_fv2 <- create_padding_optimized(fmvecs)
-      mfvecs <- c(pad_mv1, mfvecs); mmvecs <- c(pad_mv2, mmvecs); ffvecs <- c(pad_fv1, ffvecs); fmvecs <- c(pad_fv2, fmvecs)
+    padding <- first_year - boundary_time
+    if (padding > 0) {
+      mfvecs <- c(create_padding_optimized(mfvecs, padding), mfvecs)
+      mmvecs <- c(create_padding_optimized(mmvecs, padding), mmvecs)
+      ffvecs <- c(create_padding_optimized(ffvecs, padding), ffvecs)
+      fmvecs <- c(create_padding_optimized(fmvecs, padding), fmvecs)
     }
   }
-  ######################################################### Now to the main function ########################################################################
-  # Create time-dependent period fertility rates by age
-  fvec_years <- vapply(ffvecs, function(x) as.character(x[["year"]]), character(1))
+
+  # --- Kin Survival and Reproduction Setup ---
+
+  # Create fast lookup for fertility vectors (f_vecs)
   fvec_lookup <- new.env(hash = TRUE, size = length(ffvecs))
   for (i in seq_along(ffvecs)) {
-    fvec_lookup[[fvec_years[i]]] <- list(index = i, f_vec = ffvecs[[i]][["f_vec"]])
+    fvec_lookup[[as.character(ffvecs[[i]][["year"]])]] <- list(index = i, f_vec = ffvecs[[i]][["f_vec"]])
   }
-  # Older siblings come via mother alone. So find the year when mother had these offspring
+
+  # Find the maternal age distribution (mother's only) for the year Focal is born
   probable_ages_result <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, filter = TRUE, time = time_mother_foc_ch)
-  probable_ages_of_mothering <- probable_ages_result[[1]][["mother_prob"]] ## female dominance
-  actual_ages_of_mothering <- which(probable_ages_of_mothering > 0) - 1L # R list issue (0 = 1 and so on)
-  n_ages <- length(actual_ages_of_mothering) # number of summand terms to condition on
-  # the probabilities corresponding to mother being b1 at Focal's birth
-  if(combined_sex){
-    rho_probs <- probable_ages_of_mothering[actual_ages_of_mothering + 1L]
-    rho_probs <- matrix(rho_probs, nrow = Q, ncol = n_ages, byrow = TRUE) # no need to be sparse here
-    # Pre-allocate result matrix
-    dist_mat_mum <- Matrix::Matrix(matrix(0, nrow = Q, ncol = n_ages), sparse = TRUE)
+  probable_ages_of_mothering <- probable_ages_result[[1]][["mother_prob"]]
+  actual_ages_of_mothering <- which(probable_ages_of_mothering > 0) - 1L
+  n_ages <- length(actual_ages_of_mothering)
+
+  # Pre-calculate rho_probs and initialize dist_mat_mum
+  rho_probs_vec <- probable_ages_of_mothering[actual_ages_of_mothering + 1L]
+  rho_probs_mat <- matrix(rho_probs_vec,
+                          nrow = if (combined_sex) Q else Q2,
+                          ncol = n_ages,
+                          byrow = TRUE)
+
+  dist_mat_mum <- Matrix::Matrix(0,
+                                 nrow = if (combined_sex) Q else Q2,
+                                 ncol = n_ages,
+                                 sparse = TRUE)
+
+  # Initialize the 0 kin probability (first row for each sex)
+  if (!combined_sex) {
+    dist_mat_mum[1L, ] <- 1; dist_mat_mum[1L + Q, ] <- 1
+  } else {
     dist_mat_mum[1L, ] <- 1
   }
-  else{
-    rho_probs <- probable_ages_of_mothering[actual_ages_of_mothering + 1L]
-    rho_probs <- matrix(rho_probs, nrow = Q2, ncol = n_ages, byrow = TRUE) # no need to be sparse here
-    # Pre-allocate result matrix
-    dist_mat_mum <- Matrix::Matrix(matrix(0, nrow = Q2, ncol = n_ages), sparse = TRUE)
-    dist_mat_mum[1L, ] <- 1; dist_mat_mum[1L + Q, ] <- 1
-  }
-  # Times when mother could have reproduced an older sister, given s1_range of their current age
-  time_mother_os_values <- time_numeric - s1_range; time_mother_os_ch_values <- as.character(time_mother_os_values)
-  # all ages mother could have had older sibling, given s1 in the s1_range, and b1 in fertile range
+
+  # Ages and times for older siblings (y < s1)
+  time_mother_os_values <- time_numeric - s1_range
+  time_mother_os_ch_values <- as.character(time_mother_os_values)
   age_matrix <- outer(actual_ages_of_mothering + y, s1_range, "-")
-  u_prob_os <- new.env(hash = TRUE, size = s1_range_len)
-  for (j in seq_along(s1_range)) {
+
+  # Pre-calculate U_kin_death (Survival to age s1) for all s1_range values
+  # This loop is replaced by lapply for cleaner list construction and pre-calculation.
+  u_prob_os_list <- lapply(seq_along(s1_range), function(j) {
     s1 <- s1_range[j]
     time_ch <- time_mother_os_ch_values[j]
-    u_prob_os[[as.character(j)]] <- U_kin_death(0L, s1 - 1L, list(mfvecs, mmvecs), time_ch, Q) # each year * age combo -> different matrix
-  }
-  # store fertility distributions and survival probabilities (from different time-periods of birth)
+    U_kin_death(0L, s1 - 1L, list(mfvecs, mmvecs), time_ch, Q)
+  })
+
+  # Pre-calculate mother's offspring PMFs (fertility distributions) by time
   mother_off_pmfs <- new.env(hash = TRUE, size = length(unique(time_mother_os_ch_values)))
   unique_times <- unique(time_mother_os_ch_values)
+
   for (time_ch in unique_times) {
     lookup_result <- fvec_lookup[[time_ch]]
     if (!is.null(lookup_result)) {
       f_vec <- lookup_result$f_vec
-      # here we have mother's offspring number probabilities (older siblings) by time-period when these happen and then by age of mother
-      max_age <- length(f_vec)
+
+      # fert_dists returns a list indexed 1 + age (from 0 to max_age)
       newborn_osis_all <- fert_dists(f_vec, Q, birth_ratio, sex_producer = "Female", sex_offspring = "Female")
       newborn_obro_all <- fert_dists(f_vec, Q, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
-      mother_off_pmfs[[time_ch]] <- list(newborn_osis = newborn_osis_all, newborn_obro = newborn_obro_all, max_age = max_age)
+
+      mother_off_pmfs[[time_ch]] <- list(newborn_osis = newborn_osis_all,
+                                         newborn_obro = newborn_obro_all,
+                                         max_age = length(f_vec) - 1L) # Max age is length - 1 (since 0-indexed)
     }
   }
-  # Summing over conditional ages of mother at Focal (b1)
+
+  # Summing over conditional ages of mother at Focal (b_foc)
   for (i in seq_len(n_ages)) {
     mum_age_foc <- actual_ages_of_mothering[i]
-    age_mum_os_vec <- age_matrix[i, ] # vector of ages when mother could possibly have had an older sister, given her age at Focal
-    # these are the conditional age-specifc pmfs for sisters and brothers. We take the convolution of each sex to find overall numbers
-    sisters_list <- vector("list", s1_range_len); brothers_list <- vector("list", s1_range_len)
-    # check that mother is fertile and sibling older than Focal!
+    age_mum_os_vec <- age_matrix[i, ]
+
+    # Check that sibling is older than Focal and mother was fertile
     valid_conditions <- (y < s1_range) & (age_mum_os_vec %in% actual_ages_of_mothering)
-    for (j in seq_along(s1_range)) {
-      s1 <- s1_range[j]; age_mum_os <- age_mum_os_vec[j]; time_mother_os_ch <- time_mother_os_ch_values[j] # os age, mother age at os, time she gave birth os
-      U_prob <- u_prob_os[[as.character(j)]] # prob os survives from birth to age s1
-      if (valid_conditions[j]) {# only compute if there is a need to -- otherwise we have the empty event -- no offspring born
-        fert_data <- mother_off_pmfs[[time_mother_os_ch]] # filter mothers offspring pmfs by year
-        if (!is.null(fert_data) && age_mum_os <= fert_data$max_age) {
-          n_os <- fert_data$newborn_osis[[1L + age_mum_os]]; n_ob <- fert_data$newborn_obro[[1L + age_mum_os]] # filter mothers offspring pmfs by age of mother
 
-          older_sibs_at_birth <- c(n_os, n_ob) ## newborns
+    # Calculation for PMFs of older siblings (s1) for a fixed mother age (b_foc)
+    pmf_list_j <- lapply(seq_along(s1_range), function(j) {
+      age_mum_os <- age_mum_os_vec[j]
+      time_mother_os_ch <- time_mother_os_ch_values[j]
 
+      # Default PMF is 0 kin : (1, 0, 0, ..., 1, 0, 0, ...)
+      default_pp <- c(c(1, rep(0, Q - 1L)), c(1, rep(0, Q - 1L)))
+
+      if (valid_conditions[j]) {
+        fert_data <- mother_off_pmfs[[time_mother_os_ch]]
+
+        # Check if fertility data exists for the time period and mother's age is within the fertile range
+        if (!is.null(fert_data) && age_mum_os >= 0 && age_mum_os <= fert_data$max_age) {
+
+          # Access fertility PMFs using 1-based indexing for the age
+          n_os <- fert_data$newborn_osis[[1L + age_mum_os]]
+          n_ob <- fert_data$newborn_obro[[1L + age_mum_os]]
+
+          older_sibs_at_birth <- c(n_os, n_ob) # PMF for sisters (Q) and brothers (Q)
+
+          # Apply survival (U_prob is pre-calculated from u_prob_os_list)
+          U_prob <- u_prob_os_list[[j]]
           pp <- U_prob %*% older_sibs_at_birth
-        } else { pp <- c(c(1, rep(0, Q - 1L)), c(1, rep(0, Q - 1L))) }
-      } else { pp <- c(c(1, rep(0, Q - 1L)), c(1, rep(0, Q - 1L))) }
-      sisters_list[[j]] <- pp[Q_seq]; brothers_list[[j]] <- pp[Q_seq2] # extract female (sisters) and male (brothers)
+          return(pp)
+        }
+      }
+      return(default_pp)
+    })
+
+    # Separate the resulting PMFs by sex
+    sisters_list <- lapply(pmf_list_j, function(pp) pp[Q_seq])
+    brothers_list <- lapply(pmf_list_j, function(pp) pp[Q_seq2])
+
+    # Convolve the sex-and-age-specific PMFs to get total numbers
+    tot_sis <- convoluion_nth(length(sisters_list), sisters_list)
+    tot_bro <- convoluion_nth(length(brothers_list), brothers_list)
+
+    if (combined_sex) {
+      # Combine sisters and brothers PMFs
+      dist_mat_mum[, i] <- convoluion_nth(2, list(tot_sis, tot_bro))
+    } else {
+      # Store separate PMFs
+      dist_mat_mum[, i] <- c(tot_sis, tot_bro)
     }
-    # convolve the sex-and-age-specific pmfs to get total numbers
-    tot_sis <- convoluion_nth(s1_range_len, sisters_list); tot_bro <- convoluion_nth(s1_range_len, brothers_list)
-    if(combined_sex){
-      dist_mat_mum[, i] <- convoluion_nth(2, list(tot_sis, tot_bro)) ## with probability rho_b1 the pmf fills the column representing age b1 of mother
-    }
-    else{dist_mat_mum[, i] <- c(tot_sis, tot_bro)} ## with probability rho_b1 the pmf fills the column representing age b1 of mother}
   }
-  matrix_result <- (dist_mat_mum * rho_probs) %*% rep(1, ncol(dist_mat_mum)) # weighted sum over conditional probs of mother being b1
+
+  # Final step: Weighted sum over conditional probabilities of mother being b_foc
+  matrix_result <- (dist_mat_mum * rho_probs_mat) %*% rep(1, ncol(dist_mat_mum))
   return(matrix_result)
 }

@@ -6,7 +6,7 @@
 \usage{
 offs_PMF(
   y,
-  s1,
+  s1_range,
   mfvecs,
   mmvecs,
   ffvecs,
@@ -14,24 +14,33 @@ offs_PMF(
   Q,
   birth_ratio,
   time,
-  sex_Focal
+  sex_Focal,
+  combined_sex = FALSE
 )
 }
 \arguments{
-\item{y}{(at present -- y in pdf document)}
+\item{y}{Scalar. Age of Focal individual}
 
-\item{s1}{(at present -- s_1 in pdf document)}
+\item{s1_range}{Vector. Age range of Focal's offspring}
 
-\item{Q}{(the number of kin categories 0, 1, 2, ..., Q-1, i.e., max Q-1 kin over life)}
+\item{mfvecs}{List. Time-dependent list of age-specific mortality rates for females}
 
-\item{b1}{(age of mother when had focal, b_1 in pdf document)}
+\item{mmvecs}{List. Time-dependent list of age-specific mortality rates for males}
 
-\item{U_mat}{(matrix of static survival probs -- subdiagonal)}
+\item{ffvecs}{List. Time-dependent list of age-specific fertility rates for females}
 
-\item{F_mat}{(matrix of static fertility rates -- first row)}
+\item{fmvecs}{List. Time-dependent list of age-specific fertility rates for males}
+
+\item{Q}{Scalar. Maximum number of kin-type: here the maximum number of female/male}
+
+\item{birth_ratio}{Scalar. Ratio of male to females born}
+
+\item{time}{Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")}
+
+\item{combined_sex}{Boolean. If TRUE we combine offspring; if FALSE we return both vectors.}
 }
 \value{
-the pdf of older sisters of Focal age s_1, when focal is aged y, conditioned on mother being age b_1 at focal
+Vector: if combined = TRUE overall pmf of the number of offspring; if FALSE pmfs for daughters and sons
 }
 \description{
 Title probability that Focal of age y has sons and daughters of age s1

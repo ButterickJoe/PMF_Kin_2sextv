@@ -83,7 +83,7 @@ U_kin_death <- function(age_start, age_stop, U_mat_lists, time, Q){
   U_sex_list <- list()
   for(sex in 1:2){
     U_mat_list <- U_mat_lists[[sex]]
-  if(age_start > age_stop){
+  if(age_start > age_stop || (age_start < 0 && age_stop < 0) ){
     U_prob <- diag(Q)
   }
   else{

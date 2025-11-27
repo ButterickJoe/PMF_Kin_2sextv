@@ -2,7 +2,7 @@
 % Please edit documentation in R/ys_PMF_2sextv.R
 \name{ys_PMF_optimised}
 \alias{ys_PMF_optimised}
-\title{Title}
+\title{Title Younger siblings probability mass function}
 \usage{
 ys_PMF_optimised(
   y,
@@ -18,8 +18,29 @@ ys_PMF_optimised(
 )
 }
 \arguments{
-\item{combined_sex}{}
+\item{y}{Scalar. Age of Focal individual}
+
+\item{s1_range}{Vector. Age range of Focal's younger siblings}
+
+\item{mfvecs}{List. Time-dependent list of age-specific mortality rates for females}
+
+\item{mmvecs}{List. Time-dependent list of age-specific mortality rates for males}
+
+\item{ffvecs}{List. Time-dependent list of age-specific fertility rates for females}
+
+\item{fmvecs}{List. Time-dependent list of age-specific fertility rates for males}
+
+\item{Q}{Scalar. Maximum number of kin-type: here the maximum number of female/male younger siblings (e.g., << Q brothers)}
+
+\item{birth_ratio}{Scalar. Ratio of male to females born}
+
+\item{time}{Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")}
+
+\item{combined_sex}{Boolean. If TRUE we combine sisters and brothers; if FALSE we return both vectors.}
+}
+\value{
+Vector: if combined = TRUE and overll pmf of the number of younger siblings; if FALSE pmfs for sisters and brothers
 }
 \description{
-Title
+Title Younger siblings probability mass function
 }
