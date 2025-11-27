@@ -117,52 +117,35 @@ os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
                                          max_age = length(f_vec) - 1L) # Max age is length - 1 (since 0-indexed)
     }
   }
-
+  #### Main loop over ages of mother when she had Focal:
   # Summing over conditional ages of mother at Focal (b_foc)
   for (i in seq_len(n_ages)) {
-    mum_age_foc <- actual_ages_of_mothering[i]
-    age_mum_os_vec <- age_matrix[i, ]
-
+    mum_age_foc <- actual_ages_of_mothering[i]; age_mum_os_vec <- age_matrix[i, ]
     # Check that sibling is older than Focal and mother was fertile
     valid_conditions <- (y < s1_range) & (age_mum_os_vec %in% actual_ages_of_mothering)
-
     # Calculation for PMFs of older siblings (s1) for a fixed mother age (b_foc)
     pmf_list_j <- lapply(seq_along(s1_range), function(j) {
-      age_mum_os <- age_mum_os_vec[j]
-      time_mother_os_ch <- time_mother_os_ch_values[j]
-
+      age_mum_os <- age_mum_os_vec[j]; time_mother_os_ch <- time_mother_os_ch_values[j]
       # Default PMF is 0 kin : (1, 0, 0, ..., 1, 0, 0, ...)
       default_pp <- c(c(1, rep(0, Q - 1L)), c(1, rep(0, Q - 1L)))
-
       if (valid_conditions[j]) {
         fert_data <- mother_off_pmfs[[time_mother_os_ch]]
-
         # Check if fertility data exists for the time period and mother's age is within the fertile range
         if (!is.null(fert_data) && age_mum_os >= 0 && age_mum_os <= fert_data$max_age) {
-
           # Access fertility PMFs using 1-based indexing for the age
-          n_os <- fert_data$newborn_osis[[1L + age_mum_os]]
-          n_ob <- fert_data$newborn_obro[[1L + age_mum_os]]
-
+          n_os <- fert_data$newborn_osis[[1L + age_mum_os]]; n_ob <- fert_data$newborn_obro[[1L + age_mum_os]]
           older_sibs_at_birth <- c(n_os, n_ob) # PMF for sisters (Q) and brothers (Q)
-
-          # Apply survival (U_prob is pre-calculated from u_prob_os_list)
-          U_prob <- u_prob_os_list[[j]]
-          pp <- U_prob %*% older_sibs_at_birth
+          # Apply survival
+          U_prob <- u_prob_os_list[[j]]; pp <- U_prob %*% older_sibs_at_birth
           return(pp)
         }
       }
       return(default_pp)
     })
-
-    # Separate the resulting PMFs by sex
-    sisters_list <- lapply(pmf_list_j, function(pp) pp[Q_seq])
-    brothers_list <- lapply(pmf_list_j, function(pp) pp[Q_seq2])
-
-    # Convolve the sex-and-age-specific PMFs to get total numbers
-    tot_sis <- convoluion_nth(length(sisters_list), sisters_list)
-    tot_bro <- convoluion_nth(length(brothers_list), brothers_list)
-
+    # Separate the resulting pmfs by sex
+    sisters_list <- lapply(pmf_list_j, function(pp) pp[Q_seq]); brothers_list <- lapply(pmf_list_j, function(pp) pp[Q_seq2])
+    # Convolve the sex-and-age-specific pmfs to get total numbers
+    tot_sis <- convoluion_nth(length(sisters_list), sisters_list); tot_bro <- convoluion_nth(length(brothers_list), brothers_list)
     if (combined_sex) {
       # Combine sisters and brothers PMFs
       dist_mat_mum[, i] <- convoluion_nth(2, list(tot_sis, tot_bro))
@@ -171,8 +154,7 @@ os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       dist_mat_mum[, i] <- c(tot_sis, tot_bro)
     }
   }
-
-  # Final step: Weighted sum over conditional probabilities of mother being b_foc
+  # Final: Weighted sum over conditional probabilities of mother being b_foc
   matrix_result <- (dist_mat_mum * rho_probs_mat) %*% rep(1, ncol(dist_mat_mum))
   return(matrix_result)
 }
