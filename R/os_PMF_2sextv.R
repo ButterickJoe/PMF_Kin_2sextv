@@ -1,4 +1,4 @@
-#' Title Older siblings probability mass function (Refactored)
+#' Title Older siblings probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
 #' @param s1_range Vector. Age range of Focal's older siblings

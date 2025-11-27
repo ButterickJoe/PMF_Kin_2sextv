@@ -1,8 +1,8 @@
 
-#' Title Niblings from older siblings probability mass function (Refactored & Optimised)
+#' Title Niblings from younger siblings probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
-#' @param s2_range Vector. Age range of Focal's older siblings
+#' @param s2_range Vector. Age range of Focal's youner niblings
 #' @param mfvecs List. Time-dependent list of age-specific mortality rates for females
 #' @param mmvecs List. Time-dependent list of age-specific mortality rates for males
 #' @param ffvecs List. Time-dependent list of age-specific fertility rates for females
@@ -11,9 +11,9 @@
 #' @param birth_ratio Scalar. Ratio of male to females born
 #' @param time Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")
 #'
-#' @return Vector: overall pmf of the number of older siblings (length 2*Q)
+#' @return Vector: overall pmf of the number of younger nibs (length 2*Q)
 #' @export
-nys_PMF_optimised2 <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
+nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
 
   Q_seq <- seq_len(Q)
   Q_seq2 <- (Q + 1L):(2L * Q)
