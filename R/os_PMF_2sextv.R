@@ -17,20 +17,13 @@ os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
 
   # --- Initial Setup and Validation ---
   if (y >= max(s1_range)) { stop("Older siblings have to be strictly older") }
-
-  Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1L):(2L * Q); Q2 <- 2L * Q
-  max_s1 <- max(s1_range)
-
+  Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1L):(2L * Q); Q2 <- 2L * Q; max_s1 <- max(s1_range)
   # Convert time to numeric values, and establish year of Focal's birth
-  time_numeric <- as.numeric(time)
-  time_mother_foc_ch <- as.character(time_numeric - y)
-
-  # --- Internal Padding Function (Vectorized) ---
+  time_numeric <- as.numeric(time); time_mother_foc_ch <- as.character(time_numeric - y)
+  # If we need to backcast, we assume static rates prior to t_0
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
     years <- base_year - seq_len(padding)
-
-    # Use lapply to generate the padding list in a vectorized manner
     pad_list <- lapply(years, function(yr) {
       item <- base_item
       item[["year"]] <- yr
@@ -38,11 +31,9 @@ os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     })
     return(rev(pad_list))
   }
-
-  # --- Backcasting/Padding Time-Variant Rates ---
+  # Apply padding
   first_year <- as.numeric(ffvecs[[1]][["year"]])
-  boundary_time <- time_numeric - max_s1
-
+  boundary_time <- time_numeric - max_s1 # go back to the maximum age when older siblings was born
   if (boundary_time < first_year) {
     padding <- first_year - boundary_time
     if (padding > 0) {
@@ -52,45 +43,37 @@ os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       fmvecs <- c(create_padding_optimized(fmvecs, padding), fmvecs)
     }
   }
-
-  # --- Kin Survival and Reproduction Setup ---
-
-  # Create fast lookup for fertility vectors (f_vecs)
+  # Main...
+  # Create lookup for fertility vectors (f_vecs)
   fvec_lookup <- new.env(hash = TRUE, size = length(ffvecs))
   for (i in seq_along(ffvecs)) {
     fvec_lookup[[as.character(ffvecs[[i]][["year"]])]] <- list(index = i, f_vec = ffvecs[[i]][["f_vec"]])
   }
-
   # Find the maternal age distribution (mother's only) for the year Focal is born
   probable_ages_result <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, filter = TRUE, time = time_mother_foc_ch)
   probable_ages_of_mothering <- probable_ages_result[[1]][["mother_prob"]]
   actual_ages_of_mothering <- which(probable_ages_of_mothering > 0) - 1L
   n_ages <- length(actual_ages_of_mothering)
-
   # Pre-calculate rho_probs and initialize dist_mat_mum
   rho_probs_vec <- probable_ages_of_mothering[actual_ages_of_mothering + 1L]
   rho_probs_mat <- matrix(rho_probs_vec,
                           nrow = if (combined_sex) Q else Q2,
                           ncol = n_ages,
                           byrow = TRUE)
-
   dist_mat_mum <- Matrix::Matrix(0,
                                  nrow = if (combined_sex) Q else Q2,
                                  ncol = n_ages,
                                  sparse = TRUE)
-
   # Initialize the 0 kin probability (first row for each sex)
   if (!combined_sex) {
     dist_mat_mum[1L, ] <- 1; dist_mat_mum[1L + Q, ] <- 1
   } else {
     dist_mat_mum[1L, ] <- 1
   }
-
   # Ages and times for older siblings (y < s1)
   time_mother_os_values <- time_numeric - s1_range
   time_mother_os_ch_values <- as.character(time_mother_os_values)
   age_matrix <- outer(actual_ages_of_mothering + y, s1_range, "-")
-
   # Pre-calculate U_kin_death (Survival to age s1) for all s1_range values
   # This loop is replaced by lapply for cleaner list construction and pre-calculation.
   u_prob_os_list <- lapply(seq_along(s1_range), function(j) {
@@ -98,20 +81,16 @@ os_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     time_ch <- time_mother_os_ch_values[j]
     U_kin_death(0L, s1 - 1L, list(mfvecs, mmvecs), time_ch, Q)
   })
-
   # Pre-calculate mother's offspring PMFs (fertility distributions) by time
   mother_off_pmfs <- new.env(hash = TRUE, size = length(unique(time_mother_os_ch_values)))
   unique_times <- unique(time_mother_os_ch_values)
-
   for (time_ch in unique_times) {
     lookup_result <- fvec_lookup[[time_ch]]
     if (!is.null(lookup_result)) {
       f_vec <- lookup_result$f_vec
-
       # fert_dists returns a list indexed 1 + age (from 0 to max_age)
       newborn_osis_all <- fert_dists(f_vec, Q, birth_ratio, sex_producer = "Female", sex_offspring = "Female")
       newborn_obro_all <- fert_dists(f_vec, Q, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
-
       mother_off_pmfs[[time_ch]] <- list(newborn_osis = newborn_osis_all,
                                          newborn_obro = newborn_obro_all,
                                          max_age = length(f_vec) - 1L) # Max age is length - 1 (since 0-indexed)
