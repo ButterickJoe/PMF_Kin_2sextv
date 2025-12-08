@@ -1,37 +1,57 @@
 
-future::plan("multisession", workers = 10)
-`%do%` <- foreach::`%do%`
 
+
+#' Title Older aunts & uncles probability mass function
+#'
+#' @param y Scalar. Age of Focal individual
+#' @param s1_range Vector. Age range of Focal's older aunts & uncles
+#' @param mfvecs List. Time-dependent list of age-specific mortality rates for females
+#' @param mmvecs List. Time-dependent list of age-specific mortality rates for males
+#' @param ffvecs List. Time-dependent list of age-specific fertility rates for females
+#' @param fmvecs List. Time-dependent list of age-specific fertility rates for males
+#' @param Q Scalar. Maximum number of kin-type: here the maximum number of female/male older aunts & uncles (e.g., << Q aunts)
+#' @param birth_ratio Scalar. Ratio of male to females born
+#' @param time Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")
+#' @param combined_sex Boolean. If TRUE we combine aunts & uncles; if FALSE we return both vectors.
+#'
+#' @return Vector: if combined = TRUE and overll pmf of the number of older aunts & uncles; if FALSE separate pmfs for aunts & uncles
+#' @export
+#'
 oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
 
   # Extract results using efficient indexing
-  Q_seq <- seq_len(Q)
-  Q_seq2 <- (Q + 1):(2*Q)
+  Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1):(2*Q)
 
   # Pre-compute all time variables once
-  time_numeric <- as.numeric(time)
-  time_mother_foc <- time_numeric - y
-  time_mother_foc_ch <- as.character(time_mother_foc)
+  time_numeric <- as.numeric(time); time_mother_foc <- time_numeric - y; time_mother_foc_ch <- as.character(time_mother_foc)
 
   # Cache max fertile age calculation
-  max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0))
+  max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0), which(fmvecs[[2]][["f_vec"]] > 0))
+
+
+  # --- Internal Padding
+  create_padding_optimized <- function(base_list, padding) {
+    base_item <- base_list[[1]]; base_year <- base_item[["year"]]
+    years <- base_year - seq_len(padding)
+    pad_list <- lapply(years, function(yr) {
+      item <- base_item
+      item[["year"]] <- yr
+      return(item)
+    })
+    return(c(rev(pad_list), base_list))
+  }
+
+  # --- Backcasting/Padding Time-Variant Rates ---
+  first_year <- as.numeric(ffvecs[[1]][["year"]])
   padding_time <- time_numeric - 2 * max_age_fertile
 
-  # Optimize padding logic with vectorized operations
-  if(padding_time < as.numeric(ffvecs[[1]][["year"]])) {
-    backcast_time <- as.numeric(ffvecs[[1]][["year"]]) - padding_time
-    if(backcast_time > 0) {
-      padding <- backcast_time
-      # Vectorized padding creation using lapply (faster than for loop)
-      create_padding <- function(base_list, yr_offset) {
-        lapply(seq_len(padding + 1), function(yr_back) {
-          pad_item <- base_list[[1]]
-          pad_item[["year"]] <- pad_item[["year"]] - (yr_offset + yr_back - 1)
-        })
-      }
-      pad_mv1 <- rev(create_padding(mfvecs, 1)); pad_mv2 <- rev(create_padding(mmvecs, 1))
-      pad_fv1 <- rev(create_padding(ffvecs, 1)); pad_fv2 <- rev(create_padding(fmvecs, 1))
-      mfvecs <- c(pad_mv1, mfvecs); mmvecs <- c(pad_mv2, mmvecs); ffvecs <- c(pad_fv1, ffvecs); fmvecs <- c(pad_fv2, fmvecs)
+  if (padding_time < first_year) {
+    padding <- first_year - padding_time
+    if (padding > 0) {
+      mfvecs <- create_padding_optimized(mfvecs, padding)
+      mmvecs <- create_padding_optimized(mmvecs, padding)
+      ffvecs <- create_padding_optimized(ffvecs, padding)
+      fmvecs <- create_padding_optimized(fmvecs, padding)
     }
   }
 
@@ -73,7 +93,7 @@ oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
   })
 
   # Process both sexes with vectorized operations
-  foreach(sex_idx = 1:2) %do% {
+  for(sex_idx in 1:2) {
     sex_type <- c("f", "m")[sex_idx]
 
     # Get probable ages based on sex
@@ -119,7 +139,7 @@ oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
     time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
     # Conditioning loop
-    foreach::foreach(i = seq_len(n_combs)) %do% {
+    for(i in seq_len(n_combs)) {
       ## conditional ages of mother and grandmother in ancestral sequence
       b_2con <- b2_vals[i]; b_1con <- b1_vals[i]
       ## Given above sequence, the time period when grandmother has mother (or father if male line)
@@ -152,10 +172,9 @@ oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       dist_mat_gran[, i] <- c(tot_aunts, tot_uncles) ## convoution of ages in s1_range gives total pmf (still conditional on b1,b2)
     }
     # Sum over the conditionals for each line of ascent (i.e., the female and male lines are deffo independent)
-    matrix_result <- as.vector((rho_probs_mat * dist_mat_gran) %*% rep(1, ncol(dist_mat_gran)))
+    matrix_result <- (rho_probs_mat * dist_mat_gran) %*% Matrix::Matrix(rep(1, ncol(dist_mat_gran)), sparse = TRUE)
     list_a_unique[[sex_idx]] <- matrix_result
   }
-
   pmf_f_ff <- list_a_unique[[1]][Q_seq] ## aunts born from mother's mother
   pmf_m_ff <- list_a_unique[[1]][Q_seq2] ## uncles born from mother's mother
   pmf_f_mf <- list_a_unique[[2]][Q_seq] ## aunts born from father's mother

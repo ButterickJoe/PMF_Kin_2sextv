@@ -36,3 +36,4 @@ convoluion_nth <- function(n, list_ferts){
   return(conv)
 }
 
+

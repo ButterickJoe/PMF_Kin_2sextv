@@ -6,7 +6,7 @@
 #' @param alpha birth ratio (male:female)
 #' @param time year we wish output for
 #'
-#' @return probability mother/father of age 0, 100 when having offspring
+#' @return probability mother/father of age when having offspring
 #'
 prob_ages_parents <- function(mvecs, fvecs, alpha, filter = TRUE, time){
   fvec1 <- fvecs[[1]]; fvec2 <- fvecs[[2]]; mvec1 <- mvecs[[1]]; mvec2 <- mvecs[[2]]

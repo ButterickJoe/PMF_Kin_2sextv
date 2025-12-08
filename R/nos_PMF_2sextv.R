@@ -24,7 +24,7 @@ nos_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
 
   max_mum_age <- length(15:50)
 
-  # --- Internal Padding Function (Vectorized) ---
+  # --- Internal Padding
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
     years <- base_year - seq_len(padding)
