@@ -45,7 +45,7 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
 
   # --- Backcasting/Padding Time-Variant Rates ---
   first_year <- as.numeric(ffvecs[[1]][["year"]])
-  padding_time <- time_numeric - 2 * max_age_fertile
+  padding_time <- time_numeric - 3 * max_age_fertile
 
   if (padding_time < first_year) {
     padding <- first_year - padding_time

@@ -1,8 +1,5 @@
 
 
-future::plan("multisession", workers = 10)
-`%do%` <- foreach::`%do%`
-
 #' Title Unconditional PMF for grandparents
 #'
 #' @param y age of Focal at present
@@ -20,11 +17,9 @@ grandparents_PMF_cantorSpace  <- function(y, s0_range, mfvecs, mmvecs, ffvecs, f
   time_mother_foc <- as.numeric(time) - y ##
   time_mother_foc_ch <- as.character(time_mother_foc) ##
   time_numeric <- as.numeric(time)
-  max_age_fertile <- which(ffvecs[[2]][["f_vec"]] > 0)%>%max()
-  padding_time <- time_numeric - 2*max_age_fertile
+  max_age_fertile <- which(ffvecs[[2]][["f_vec"]] > 0) %>% max()
+  padding_time <- time_numeric - 2*45
   ## the below extends the t_0 boundary to static rates iff current time
-  ## we simply atime_dep_repro_probsend to the beginning of the lists the first demographic rates and update year to year - 1
-  ## E.g., 1950 -> 1949 -> 1948 (but we maintain the 1950 rates)
   if(padding_time < as.numeric(ffvecs[[1]][["year"]])){
     mv11 <- mfvecs; mv22 <- mmvecs; fv11 <- ffvecs; fv22 <- fmvecs
     backcast_time <-  as.numeric(ffvecs[[1]][["year"]]) - padding_time
@@ -50,9 +45,9 @@ grandparents_PMF_cantorSpace  <- function(y, s0_range, mfvecs, mmvecs, ffvecs, f
   female_line <- time_dep_repro_probs[[1]]
   male_line <- time_dep_repro_probs[[2]]
   t_focal_born_index <- which(lapply(1:length(female_line), function(x){female_line[[x]][["year"]]}) == time_mother_foc_ch)
-  gran_vec <- e_vector(2, Q)
+  gran_vec <- e_vector(2, (1+Q) )
   list_a_unique <- list()
-  foreach::foreach(avec = c("ff","fm","mf","mm"))%do%{
+  for(avec in c("ff","fm","mf","mm")){
     if(avec == "ff"){
       probable_ages_of_b1 <- female_line[[t_focal_born_index]][["mother_prob"]]
       probable_ages_of_b2 <- female_line[[t_focal_born_index]][["mother_prob"]]
@@ -90,19 +85,19 @@ grandparents_PMF_cantorSpace  <- function(y, s0_range, mfvecs, mmvecs, ffvecs, f
       combs_df$prob_b2[idx] <- (second_lineage[[t_b2_b1_index]][[pstring]])[ages+1]
     }
     rho_probs <- Matrix::Matrix(matrix(diag(outer(combs_df$prob_b1, combs_df$prob_b2, "*")), nrow = 1), sparse = T)
-    rho_probs_mat <- rep(1, Q) %*% rho_probs ## gives the bi-variate pmf of grandmother ages of reproduction
+    rho_probs_mat <- rep(1, (1+Q)) %*% rho_probs ## gives the bi-variate pmf of grandmother ages of reproduction
     b1 <- combs_df$age_b1_focal # age of mother
     b2 <- combs_df$age_b2_b1 # age of grandmother
     time_b2_b1 <- combs_df$time_b2_b1
     # age range of gran so she's s0 now
     age_b2_range <- b1 + b2 + y
     index_list_gpars <- which(age_b2_range %in% s0_range)
-    dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = Q, ncol = nrow(combs_df)), sparse = TRUE)
+    dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = (Q + 1), ncol = nrow(combs_df)), sparse = TRUE)
     dist_mat_gran[1, ] <- 1  # so that unless filled the rows are pmfs of zero newborns (no aunts yet!)
     if (length(index_list_gpars) > 0) {
       for (i in index_list_gpars) {
         time_gran_mother_ch <- as.character(time_b2_b1[i])
-        U_prob <- (U_kin_death(b2[i], age_b2_range[i] - 1, list(mv,mv), time_gran_mother_ch, Q))[1:Q,1:Q]
+        U_prob <- (U_kin_death(b2[i], age_b2_range[i] - 1, list(mv,mv), time_gran_mother_ch, Q ))[1:(1+Q),1:(1+Q)]
         grandpars_pmf <- U_prob %*% gran_vec
         dist_mat_gran[, i] <- grandpars_pmf
       }

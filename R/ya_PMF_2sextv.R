@@ -100,33 +100,37 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     if (sex_type == "f") { probable_ages_of_b1 <- female_line[[t_focal_born_index]][["mother_prob"]] }
     else { probable_ages_of_b1 <- male_line[[t_focal_born_index]][["father_prob"]] }
     actual_ages_of_b1 <- which(probable_ages_of_b1 > 0) - 1L
-    combs_dt <- data.table::CJ(age_b1_focal = actual_ages_of_b1, age_b2_b1 = actual_ages_of_b2)
-    # Vectorized operations with data.table
-    combs_dt[, prob_mother := probable_ages_of_b1[age_b1_focal + 1L]]
-    combs_dt[, time_b2_b1 := time_numeric - (y + age_b1_focal)]
-    combs_dt[, time_b2_b1_ch := as.character(time_b2_b1)]
-    combs_df <- as.data.frame(combs_dt)
+    combs_df <- expand.grid(age_b1_focal = actual_ages_of_b1, age_b2_b1 = actual_ages_of_b2, stringsAsFactors = FALSE)
+    combs_df$prob_mother <- probable_ages_of_b1[combs_df$age_b1_focal + 1]
+    combs_df$time_b2_b1 <- time_numeric - (y + combs_df$age_b1_focal)
+    combs_df$time_b2_b1_ch <- as.character(combs_df$time_b2_b1)
 
-    # Optimized probability lookup using vectorized operations
+    # times gran has mother/father
+    unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
+    time_indices_b2 <- setNames(year_lookup[unique_times_b2], unique_times_b2)
+
+    # lookup using vectorized operations
     unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
     time_indices_b2 <- year_lookup[unique_times_b2]
     names(time_indices_b2) <- unique_times_b2
 
-    # Pre-allocate prob_gran vector
-    n_combs <- nrow(combs_df); prob_gran <- numeric(n_combs)
-
-    # Vectorized probability assignment
-    for (i in seq_len(n_combs)) {
+    combs_df$prob_gran <- vapply(seq_len(nrow(combs_df)), function(i) {
       time_ch <- combs_df$time_b2_b1_ch[i]
       age_b2 <- combs_df$age_b2_b1[i]
       idx <- time_indices_b2[time_ch]
-      if (!is.na(idx) && idx <= length(female_line)) {
-        prob_gran[i] <- female_line[[idx]][["mother_prob"]][age_b2 + 1L]
+      if(!is.na(idx) && idx <= length(female_line)) {
+        female_line[[idx]][["mother_prob"]][age_b2 + 1]
+      } else {
+        0
       }
-    }
-    combs_df$prob_gran <- prob_gran
-    prob_products <- combs_df$prob_mother * combs_df$prob_gran
-    rho_probs <- Matrix::Matrix(matrix(prob_products, nrow = 1), sparse = TRUE)
+    }, numeric(1))
+
+    #combs_df$prob_gran <- prob_gran
+    combs_df$prob_product <- combs_df$prob_mother * combs_df$prob_gran
+    combs_df <- subset(combs_df, prob_product > 0)
+    n_combs <- nrow(combs_df)
+
+    rho_probs <- Matrix::Matrix(matrix(combs_df$prob_product, nrow = 1), sparse = TRUE)
     rho_probs_mat <- Matrix::Matrix(matrix(1, nrow = 2*Q, ncol = 1), sparse = TRUE) %*% rho_probs
 
     # Pre-allocate result matrix
@@ -137,15 +141,11 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
     time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
 
-    # Pre-compute ages_gran_ya matrix
-    ages_gran_ya_mat <- outer(b2_vals + b1_vals + y, s1_range, "-")
-
     # Conditioning on ages of mother and grandmother -- the big loop
     for (i in seq_len(n_combs)) {
       b_2con <- b2_vals[i]; b_1con <- b1_vals[i]
       time_gran_mother_ch_i <- time_gran_mother_ch_vals[i]
-
-      ages_gran_ya <- ages_gran_ya_mat[i, ]
+      ages_gran_ya <- b_2con + b_1con - s1_range + y
 
       list_ya <- lapply(seq_along(s1_range), function(j) {
         s1 <- s1_range[j]

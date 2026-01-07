@@ -103,7 +103,7 @@ ya_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
 
     list_ya <- lapply(seq_along(s1_range), function(j) {
       s1 <- s1_range[j]
-      time_gran_ya_ch <- time_gran_a_ch_values[j]
+      time_gran_ya_ch <- time_gran_ya_ch_values[j]
       age_gran_ya <- ages_gran_a[j]
       U_prob_aunt <- U_prob_aunt_cache[[j]]
       # gran reproduction not null
@@ -176,9 +176,9 @@ ya_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
     # Export required environment and functions to all nodes
     parallel::clusterExport(cl, varlist = c("Q", "Q_seq", "Q_seq2", "y", "s1_range", "mfvecs", "mmvecs",
                                             "b1_vals", "b2_vals", "time_gran_mother_ch_vals",
-                                            "time_gran_a_ch_values", "gran_vec", "U_prob_aunt_cache",
-                                            "newborn_aunt_cache", "newborn_unc_cache", "repo_gran",
-                                            "birth_ratio", "conditional_pmf_calc", "convoluion_nth"),
+                                            "time_gran_ya_ch_values", "gran_vec", "U_prob_aunt_cache",
+                                            "repo_gran",
+                                            "birth_ratio", "conditional_pmf_ya", "convoluion_nth"),
                             envir = environment())
     # Export required packages and functions in R/folder
     parallel::clusterEvalQ(cl, {
