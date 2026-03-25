@@ -1,6 +1,5 @@
 
 """
-Created on Tue Jul 2 11:40:53 2024
 @author: Joe Strummer 1979
 """
 import numpy as np
@@ -11,14 +10,13 @@ import os
 import Individual_Class as boid
 
 # Paramaamamamama
-N = 1000 
+N = 5000 
 Time_steps = 130
 start_time = 60
-n_sims = 100
+n_sims = 500
 
 # Paths
-export_path = 'kinship1/'
-#export_path2 = 'prospects/'
+export_path = 'Sim/python_export/Kinship1/'
 
 if not os.path.exists(export_path): os.makedirs(export_path)
 
