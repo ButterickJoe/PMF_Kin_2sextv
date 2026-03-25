@@ -129,7 +129,11 @@ ys_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
             Q_ys <- Q_mats$Q_sis
             Q_yb <- Q_mats$Q_bro
             # Newborn younger siblings pmfs
-            ys_newborns <- block_diag_function(list(Q_ys, Q_yb)) %*% mother_pmf_at_ys
+            #ys_newborns <- block_diag_function(list(Q_ys, Q_yb)) %*% mother_pmf_at_ys
+            ys_newborns <- c(
+              Q_ys %*% mother_pmf_at_ys[Q_seq],
+              Q_yb %*% mother_pmf_at_ys[Q_seq2]
+            )
             # Younger siblings survived to age s1:
             U_prob <- u_prob_ys_list[[j]]; pp <- U_prob %*% ys_newborns
             return(pp)
