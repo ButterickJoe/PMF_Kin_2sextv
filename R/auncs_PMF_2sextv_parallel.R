@@ -25,14 +25,9 @@ auncles_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, 
   if (!requireNamespace("Matrix", quietly = TRUE)) {
     stop("The 'Matrix' package is required for sparse matrix operations.")
   }
-
-  # Extract results using efficient indexing
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1):(2*Q); Q2 <- 2L * Q
-
-  # Pre-compute all time variables once
   time_numeric <- as.numeric(time); time_mother_foc <- time_numeric - y; time_mother_foc_ch <- as.character(time_mother_foc)
   max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0), which(fmvecs[[2]][["f_vec"]] > 0))
-
   # function to create vital rates forall t < t(0) with t(0) rates
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
@@ -44,7 +39,6 @@ auncles_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     })
     return(c(rev(pad_list), base_list))
   }
-
   # Pad static rates if we go before time-variant -- e.g. to gran
   first_year <- as.numeric(ffvecs[[1]][["year"]])
   padding_time <- time_numeric - 2 * max_age_fertile
@@ -57,7 +51,6 @@ auncles_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, 
       fmvecs <- create_padding_optimized(fmvecs, padding)
     }
   }
-
   # Pre-compute reproduction probabilities
   time_dep_repro_probs <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, FALSE, NULL)
   female_line <- time_dep_repro_probs[[1]]; male_line <- time_dep_repro_probs[[2]]
@@ -154,13 +147,11 @@ auncles_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     yuncles_over_s1 <- lapply(list_ya, function(x){x[["uncles"]]})
     tot_yaunts <- convoluion_nth(length(yaunts_over_s1), yaunts_over_s1)
     tot_yuncles <- convoluion_nth(length(yuncles_over_s1), yuncles_over_s1)
-
     # Total (oa + ya) = the convolution of pmfs
     tot_auntT <- convoluion_nth(2, list(tot_oaunts, tot_yaunts))
     tot_uncT <- convoluion_nth(2, list(tot_ouncles, tot_yuncles))
     return(c(tot_auntT, tot_uncT))
   }
-
   # Process both sexes in ancestral sequences -- we can go through mother and father to gran
   for(sex_idx in 1:2) {
     sex_type <- c("f", "m")[sex_idx]
@@ -176,11 +167,9 @@ auncles_PMF_optimised1 <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     combs_df$prob_mother <- probable_ages_of_b1[combs_df$age_b1_focal + 1]
     combs_df$time_b2_b1 <- time_numeric - (y + combs_df$age_b1_focal)
     combs_df$time_b2_b1_ch <- as.character(combs_df$time_b2_b1)
-
     # times gran has mother/father
     unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
     time_indices_b2 <- setNames(year_lookup[unique_times_b2], unique_times_b2)
-
     combs_df$prob_gran <- vapply(seq_len(nrow(combs_df)), function(i) {
       time_ch <- combs_df$time_b2_b1_ch[i]
       age_b2 <- combs_df$age_b2_b1[i]

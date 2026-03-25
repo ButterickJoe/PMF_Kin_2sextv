@@ -14,15 +14,17 @@
 #' @return Vector: overall pmf of the number of younger nibs (length 2*Q)
 #' @export
 nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
-
   Q_seq <- seq_len(Q)
   Q_seq2 <- (Q + 1L):(2L * Q)
   Q2 <- 2L * Q
   max_s2 <- max(s2_range)
   time_numeric <- as.numeric(time)
   time_mother_foc_ch <- as.character(time_numeric - y)
-
-  #
+  max_fertile_range <- which( (prob_ages_parents(list(mfvecs, mmvecs),
+                                                 list(ffvecs, fmvecs),
+                                                 birth_ratio,filter = TRUE,
+                                                 time = time_mother_foc_ch)[[1]][["mother_prob"]]) > 0) %>%
+    length()
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
     years <- base_year - seq_len(padding)
@@ -33,11 +35,8 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
     })
     return(c(rev(pad_list), base_list))
   }
-
-  #
   first_year <- as.numeric(ffvecs[[1]][["year"]])
-  boundary_time <- time_numeric - (50 + max_s2)
-
+  boundary_time <- time_numeric - (y + max_fertile_range)
   if (boundary_time < first_year) {
     padding <- first_year - boundary_time
     if (padding > 0) {
@@ -47,7 +46,6 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
       fmvecs <- create_padding_optimized(fmvecs, padding)
     }
   }
-
   # Create fast lookup for fertility vectors (f_vecs)
   fvec_lookup <- new.env(hash = TRUE, size = length(ffvecs))
   for (i in seq_along(ffvecs)) {
@@ -84,8 +82,6 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
     U_kin_death(0L, s2 - 1L, list(mfvecs, mmvecs), time_ch, Q)
   })
 
-  # --- Optimized Pre-calculation of Siblings' Fertility Matrices (Q_sibs) ---
-  # 1. Create a fast hash map for actual_ages_of_mothering index lookup
   age_to_index_map <- new.env(hash = TRUE, size = n_ages)
   for (idx in seq_len(n_ages)) {
     age_to_index_map[[as.character(actual_ages_of_mothering[idx])]] <- idx
@@ -95,7 +91,6 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
     age_to_index_map_male[[as.character(actual_ages_of_fathering[idx])]] <- idx
   }
 
-  # 2. Pre-calculate Q_matrices and store them with the index map for O(1) access
   sibs_off_Qs_F <- new.env(hash = TRUE, size = length(unique(time_ys_nys_ch_values)))
   sibs_off_Qs_M <- new.env(hash = TRUE, size = length(unique(time_ys_nys_ch_values)))
   unique_times_ys_rep <- unique(time_ys_nys_ch_values)
@@ -179,7 +174,7 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
         newborn_nephew <- convoluion_nth(2, list(sis_reprod_nephew, bro_reprod_nephew))
 
         return(list(niece = newborn_niece, nephew = newborn_nephew))
-      }) # End of inner lapply (k loop replacement)
+      })
       # Final convolution for this s2 (j)
       niece_list <- lapply(sibling_contributions, "[[", "niece")
       nephew_list <- lapply(sibling_contributions, "[[", "nephew")
@@ -188,7 +183,7 @@ nys_PMF_optimised <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bi
       # Apply survival to age s2 (niece/nephew)
       survived_nibs <- u_prob_nys_list[[j]] %*% c(tot_niece, tot_neph)
       return(survived_nibs)
-    }) # End of outer lapply (j loop replacement)
+    })
     # Final convolution over s2 (j) results
     niece_list_full <- lapply(nibs_list, function(pp) pp[Q_seq])
     nephew_list_full <- lapply(nibs_list, function(pp) pp[Q_seq2])

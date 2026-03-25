@@ -1,7 +1,3 @@
-
-
-
-
 #' Title Younger aunts & uncles probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
@@ -19,16 +15,10 @@
 #' @export
 #'
 ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
-
-  # Extracting sexes
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1L):(2L * Q); Q2 <- 2L * Q
-
-  # Convert to numeric once
   time_numeric <- as.numeric(time); time_mother_foc <- time_numeric - y; time_mother_foc_ch <- as.character(time_mother_foc)
-
   # Backpadding if we need to go before time-variant rates to locate grandmother
   max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0));
-  # --- Internal Padding
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
     years <- base_year - seq_len(padding)
@@ -39,11 +29,8 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     })
     return(c(rev(pad_list), base_list))
   }
-
-  # --- Backcasting/Padding Time-Variant Rates ---
   first_year <- as.numeric(ffvecs[[1]][["year"]])
   padding_time <- time_numeric - 2L * max_age_fertile
-
   if (padding_time < first_year) {
     padding <- first_year - padding_time
     if (padding > 0) {
@@ -53,30 +40,23 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       fmvecs <- create_padding_optimized(fmvecs, padding)
     }
   }
-
   # Pre-compute reproduction probabilities
   time_dep_repro_probs <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, FALSE, NULL)
   female_line <- time_dep_repro_probs[[1]]; male_line <- time_dep_repro_probs[[2]] ## Two lines of ascent to grandmother: by mum or dad
-
   # Find years of demographic events easier using this search:
   years_char <- vapply(female_line, function(x) as.character(x[["year"]]), character(1))
   year_lookup <- seq_along(female_line)
   names(year_lookup) <- years_char
-
   # Find the time-period of Focal's birth and the probable ages of her mother and father -- need to go to their mothers
   t_focal_born_index <- year_lookup[time_mother_foc_ch]
   probable_ages_of_b2 <- female_line[[t_focal_born_index]][["mother_prob"]]
   actual_ages_of_b2 <- which(probable_ages_of_b2 > 0) - 1L
-
   # We at least know that gran is alive when she produces Focal's mother / father. Younger aunts are her offspring after these events
   gran_vec <- c(e_vector(2L, Q), e_vector(2L, Q))
-
   # This is a list of unique aunts of lenght two: those aunts who come from mother's mother, and those from father's mother
   list_a_unique <- vector("list", 2L)
-
   # length of aunts possible age-range, time at which gran must have gave birth accordingly, charcater values
   s1_range_len <- length(s1_range); time_gran_ya_values <- time_numeric - s1_range; time_gran_ya_ch_values <- as.character(time_gran_ya_values)
-
   # all ages which gran must survive to after giving birth to Focal's mother/father
   unique_times <- unique(time_gran_ya_ch_values)
   repo_gran <- new.env(hash = TRUE, size = length(unique_times))
@@ -86,14 +66,12 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       repo_gran[[time_val]] <- ffvecs[[idx]][["f_vec"]]
     }
   }
-
   U_prob_aunt_cache <- lapply(seq_along(s1_range), function(j) {
     s1 <- s1_range[j]
     time_gran_ya_ch <- time_gran_ya_ch_values[j]
     U_kin_death(0L, s1 - 1L, list(mfvecs, mmvecs), time_gran_ya_ch, Q)
   })
-
-  # Process both sexes with optimized operations
+  # Process both sexes
   for (sex_idx in 1:2) {
     sex_type <- c("f", "m")[sex_idx]
     # Get probable ages of parents based on sex
@@ -104,16 +82,13 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
     combs_df$prob_mother <- probable_ages_of_b1[combs_df$age_b1_focal + 1]
     combs_df$time_b2_b1 <- time_numeric - (y + combs_df$age_b1_focal)
     combs_df$time_b2_b1_ch <- as.character(combs_df$time_b2_b1)
-
     # times gran has mother/father
     unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
     time_indices_b2 <- setNames(year_lookup[unique_times_b2], unique_times_b2)
-
-    # lookup using vectorized operations
+    # lookup times
     unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
     time_indices_b2 <- year_lookup[unique_times_b2]
     names(time_indices_b2) <- unique_times_b2
-
     combs_df$prob_gran <- vapply(seq_len(nrow(combs_df)), function(i) {
       time_ch <- combs_df$time_b2_b1_ch[i]
       age_b2 <- combs_df$age_b2_b1[i]
@@ -125,28 +100,22 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       }
     }, numeric(1))
 
-    #combs_df$prob_gran <- prob_gran
     combs_df$prob_product <- combs_df$prob_mother * combs_df$prob_gran
     combs_df <- subset(combs_df, prob_product > 0)
     n_combs <- nrow(combs_df)
-
     rho_probs <- Matrix::Matrix(matrix(combs_df$prob_product, nrow = 1), sparse = TRUE)
     rho_probs_mat <- Matrix::Matrix(matrix(1, nrow = 2*Q, ncol = 1), sparse = TRUE) %*% rho_probs
-
     # Pre-allocate result matrix
     dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = Q2, ncol = n_combs), sparse = TRUE)
     dist_mat_gran[c(1L, 1L + Q), ] <- 1
-
-    # Extract vectors for vectorized operations
+    # Extract vectors
     b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
     time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
-
     # Conditioning on ages of mother and grandmother -- the big loop
     for (i in seq_len(n_combs)) {
       b_2con <- b2_vals[i]; b_1con <- b1_vals[i]
       time_gran_mother_ch_i <- time_gran_mother_ch_vals[i]
       ages_gran_ya <- b_2con + b_1con - s1_range + y
-
       list_ya <- lapply(seq_along(s1_range), function(j) {
         s1 <- s1_range[j]
         time_gran_ya_ch <- time_gran_ya_ch_values[j]
@@ -169,7 +138,6 @@ ya_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
       uncles_over_s1 <- lapply(1:length(list_ya), function(x){list_ya[[x]][["uncles"]]})
       tot_aunts <- convoluion_nth(length(aunts_over_s1), aunts_over_s1)
       tot_uncles <- convoluion_nth(length(uncles_over_s1), uncles_over_s1)
-
       dist_mat_gran[, i] <- c(tot_aunts, tot_uncles) ## convoution of ages in s1_range gives total pmf (still conditional on b1,b2)
     }
     # Optimized final matrix operations

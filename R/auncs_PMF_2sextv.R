@@ -1,8 +1,3 @@
-
-
-
-
-
 #' Title Combined aunts & uncles probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
@@ -20,18 +15,12 @@
 #' @export
 #'
 auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
-
-  # Extract results using efficient indexing
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1):(2*Q)
-
   # Pre-compute all time variables once
   time_numeric <- as.numeric(time); time_mother_foc <- time_numeric - y; time_mother_foc_ch <- as.character(time_mother_foc)
-
   # Cache max fertile age calculation
   max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0), which(fmvecs[[2]][["f_vec"]] > 0))
-
-
-  # --- Internal Padding
+  # backcasting static t0 rates
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
     years <- base_year - seq_len(padding)
@@ -42,11 +31,8 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
     })
     return(c(rev(pad_list), base_list))
   }
-
-  # --- Backcasting/Padding Time-Variant Rates ---
   first_year <- as.numeric(ffvecs[[1]][["year"]])
   padding_time <- time_numeric - 3 * max_age_fertile
-
   if (padding_time < first_year) {
     padding <- first_year - padding_time
     if (padding > 0) {
@@ -56,29 +42,20 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       fmvecs <- create_padding_optimized(fmvecs, padding)
     }
   }
-
-  # Pre-compute reproduction probabilities
+  # Pre-compute reproduction probabilities over time
   time_dep_repro_probs <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, FALSE, NULL)
   female_line <- time_dep_repro_probs[[1]]; male_line <- time_dep_repro_probs[[2]]
-
-  # Create lookup table for time indices (major optimization)
+  # Create time lookup cahe
   year_lookup <- setNames(seq_along(female_line), sapply(female_line, function(x) as.character(x[["year"]])))
   t_focal_born_index <- year_lookup[time_mother_foc_ch]
   probable_ages_of_b2 <- female_line[[t_focal_born_index]][["mother_prob"]]
   actual_ages_of_b2 <- which(probable_ages_of_b2 > 0) - 1
-
   # We at least know that gran is alive when she produces Focal's mother / father. Younger aunts are her offspring after these events
   gran_vec <- c(e_vector(2L, Q), e_vector(2L, Q))
-
-  # Pre-allocate result structure
   list_a_unique <- vector("list", 2)
-
-  # Pre-compute all time-related values outside loops
   s1_range_len <- length(s1_range)
   time_gran_a_values <- time_numeric - s1_range
   time_gran_a_ch_values <- as.character(time_gran_a_values)
-
-  # Create comprehensive lookup tables using base R
   unique_times <- unique(time_gran_a_ch_values)
   newborn_aunt_cache <- setNames(vector("list", length(unique_times)), unique_times)
   newborn_unc_cache <- setNames(vector("list", length(unique_times)), unique_times)
@@ -89,7 +66,6 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       newborn_unc_cache[[time_val]] <- fert_dists(ffvecs[[idx]][["f_vec"]], Q, birth_ratio, sex_producer = "Female", sex_offspring = "Male")
     }
   }
-
   repo_gran <- new.env(hash = TRUE, size = length(unique_times))
   for (time_val in unique_times) {
     idx <- year_lookup[time_val]
@@ -97,18 +73,15 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       repo_gran[[time_val]] <- ffvecs[[idx]][["f_vec"]]
     }
   }
-
   # Pre-compute death probabilities for all s1_range values
   U_prob_aunt_cache <- lapply(seq_along(s1_range), function(j) {
     s1 <- s1_range[j]
     time_gran_a_ch <- time_gran_a_ch_values[j]
     U_kin_death(0, s1-1, list(mfvecs, mmvecs), time_gran_a_ch, Q)
   })
-
-  # Process both sexes with vectorized operations
+  # Process both sexes
   for(sex_idx in 1:2) {
     sex_type <- c("f", "m")[sex_idx]
-
     # Get probable ages based on sex
     probable_ages_of_b1 <- if(sex_type == "f") {
       female_line[[t_focal_born_index]][["mother_prob"]]
@@ -116,20 +89,13 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       male_line[[t_focal_born_index]][["father_prob"]]
     }
     actual_ages_of_b1 <- which(probable_ages_of_b1 > 0) - 1
-
     # Create combinations
     combs_df <- expand.grid(age_b1_focal = actual_ages_of_b1, age_b2_b1 = actual_ages_of_b2, stringsAsFactors = FALSE)
-
-    # Vectorized
     combs_df$prob_mother <- probable_ages_of_b1[combs_df$age_b1_focal + 1]
     combs_df$time_b2_b1 <- time_numeric - (y + combs_df$age_b1_focal)
     combs_df$time_b2_b1_ch <- as.character(combs_df$time_b2_b1)
-
-    # Vectorized probability
     unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
     time_indices_b2 <- setNames(year_lookup[unique_times_b2], unique_times_b2)
-
-    # Vectorized probability
     combs_df$prob_gran <- vapply(seq_len(nrow(combs_df)), function(i) {
       time_ch <- combs_df$time_b2_b1_ch[i]
       age_b2 <- combs_df$age_b2_b1[i]
@@ -141,17 +107,13 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       }
     }, numeric(1))
     n_combs <- nrow(combs_df)
-    #
     prob_products <- combs_df$prob_mother * combs_df$prob_gran
     rho_probs <- Matrix::Matrix(matrix(prob_products, nrow = 1), sparse = TRUE)
     rho_probs_mat <- Matrix::Matrix(matrix(1, nrow = 2*Q, ncol = 1), sparse = TRUE) %*% rho_probs
-    # Pre-allocate
     dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = 2*Q, ncol = n_combs), sparse = TRUE)
     dist_mat_gran[c(1, 1 + Q), ] <- 1
-    # Extract vectors for vectorized operations
     b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
     time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
-
     # Conditioning loop
     for(i in seq_len(n_combs)) {
       ## conditional ages of mother and grandmother in ancestral sequence
@@ -160,7 +122,6 @@ auncles_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       time_gran_mother_ch_i <- time_gran_mother_ch_vals[i]
       # Possible ages grandmother at older aunt
       ages_gran_a <- b_2con + b_1con - s1_range + y
-
       # list of age-specific older aunts, the total of which is the convolution of indidivuals
       list_oa <- lapply(seq_along(s1_range), function(j) {
         s1 <- s1_range[j] ## age of aunt

@@ -1,7 +1,4 @@
 
-
-
-
 #' Title Younger siblings probability death function2
 #'
 #' @param y Scalar. Age of Focal individual
