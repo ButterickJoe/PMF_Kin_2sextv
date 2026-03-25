@@ -18,7 +18,7 @@ grandparents_PMF_cantorSpace  <- function(y, s0_range, mfvecs, mmvecs, ffvecs, f
   time_mother_foc_ch <- as.character(time_mother_foc) ##
   time_numeric <- as.numeric(time)
   max_age_fertile <- which(ffvecs[[2]][["f_vec"]] > 0) %>% max()
-  padding_time <- time_numeric - 2*45
+  padding_time <- time_numeric - 2 * max_age_fertile
   ## the below extends the t_0 boundary to static rates iff current time
   if(padding_time < as.numeric(ffvecs[[1]][["year"]])){
     mv11 <- mfvecs; mv22 <- mmvecs; fv11 <- ffvecs; fv22 <- fmvecs

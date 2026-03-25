@@ -6,7 +6,6 @@
 \usage{
 ys_PMD_optimised(
   y,
-  y_d,
   s1_range,
   mfvecs,
   mmvecs,

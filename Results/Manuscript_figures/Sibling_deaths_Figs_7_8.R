@@ -7,89 +7,52 @@ mv1 <- readr::read_rds("data/female_mort_vecs_1922_2070.Rds")
 mv2 <- readr::read_rds("data/male_mort_vecs_1922_2070.Rds")
 fv1 <- readr::read_rds("data/female_fert_vecs_1938_2070.Rds")
 fv2 <- readr::read_rds("data/male_fert_vecs_1938_2070.Rds")
-
-
-fv1[[1]]$year
-fv2[[1]]$year
-mv1[[2]]$year
-mv2[[1]]$year
-
 mort_start <- which(sapply(1:length(mv1), function(x){mv1[[x]]$year}) == fv1[[1]]$year)
-
-mv1[2:10]
 mort_female_1938_2070 <- mv1[mort_start:length(mv1)]
 mort_male_1938_2070 <- mv2[mort_start:length(mv2)]
 fert_female_1938_2070 <- fv1
 fert_male_1938_2070 <- fv2
-fert_male_1938_2070
-
-mort_female_1938_2070
-mort_male_1938_2070
-
-fert_female_1938_2070[[1]]$f_vec[14]
-fert
 
 ######## Explore the probabilities of deaths:
 
 ### looks at mortality during the war (WWII)
 m_df_female <- do.call("rbind", lapply(1:length(mort_female_1938_2070), function(x){
-
   sx <- mort_female_1938_2070[[x]]$u_vec
   year <- mort_female_1938_2070[[x]]$year
-
   df <- data.frame(suv_prob = sx,
                    period = year,
                    age = seq(0,100),
                    sex = "Female")
-
 }
 )
 )
-
 m_df_male <- do.call("rbind", lapply(1:length(mort_female_1938_2070), function(x){
-
   sx <- mort_male_1938_2070[[x]]$u_vec
   year <- mort_male_1938_2070[[x]]$year
-
   df <- data.frame(suv_prob = sx,
                    period = year,
                    age = seq(0,100),
                    sex = "Male")
-
 }
 )
 )
-
 WWII_mort_plt <- rbind(m_df_female, m_df_male) %>% filter(period %in% seq(1930, 1960) ) %>%
   ggplot(aes(x = age, y = log(1-suv_prob), color = period)) +
   geom_line(aes(group = factor(period))) + facet_wrap(~sex) +
     theme(legend.position = "top")
 
-
-WWII_mort_plt
-
 mother_fertile_range_max <- which(fert_female_1938_2070[[1]][["f_vec"]]>0) %>% length()
 year_series <- seq(1951,2020)
-#year_series <- 2020
 year_series_ch <- as.character(year_series)
-
 library(future)
 library(foreach)
 library(doParallel)
-
-# Create cluster with 12 cores
 cl <- makeCluster(12, outfile = "debug.txt")
-
-# Register the cluster
 registerDoParallel(cl)
-
-# Load required packages on each worker node
 clusterEvalQ(cl, {
   library(dplyr)
   library(tidyr)
-  # Add any other packages your functions need
 })
-
 clusterEvalQ(cl, {
   r_files <- list.files("R/", pattern = "\\.R$", full.names = TRUE, recursive = TRUE)
   for(file in r_files) {
@@ -105,7 +68,6 @@ df_sib_deaths <- data.frame()
 age_focal_fixed <- 50
 df_sib_deaths <- foreach(cohort = c("1920" , "1960" , "2000"),
                          .combine = "rbind", .inorder = FALSE) %dopar% {
-
    year <- as.numeric(cohort) + age_focal_fixed
    year_ch <- as.character(year)
    osibs <- os_PMD_optimised_con(age_focal_fixed,
@@ -124,14 +86,10 @@ df_sib_deaths <- foreach(cohort = c("1920" , "1960" , "2000"),
                               7,
                               0.55,
                               year_ch)
-
    osibs_death <- osibs[[1]][,1]
    ysibs_death <- ysibs[[1]][,1]
-
    osibs_ever_born <- osibs[[2]][,1]
    ysibs_ever_born <- ysibs[[2]][,1]
-
-
    temp <- rbind(
      data.frame(numbers = seq(0, 6),
                  prob_Ysis = ysibs_death[1:7],
@@ -152,15 +110,10 @@ df_sib_deaths <- foreach(cohort = c("1920" , "1960" , "2000"),
      )
    temp
 }
-
-# Stop the cluster
 stopCluster(cl)
 stopImplicitCluster()
 
-df_sib_deaths
-df_sib_deaths$cohort
-saveRDS(df_sib_deaths, "Results/Sib_deaths_F50_coh_19206000_conditional.Rds")
-
+#saveRDS(df_sib_deaths, "Results/Sib_deaths_F50_coh_19206000_conditional.Rds")
 df_sib_deaths <- readr::read_rds("Results/Sib_deaths_F50_coh_19206000_conditional.Rds")
 df_sib_deaths$cohort <- as.numeric(df_sib_deaths$cohort)
 df_sib_deaths$focal_age <- as.numeric(df_sib_deaths$focal_age)
@@ -216,9 +169,6 @@ for(ch in c(1920, 1960, 2000)){
 c_deaths_full %>% filter(cohort %in% c(1920,2000))
 
 ## import the unconditional data and join
-
-
-
 c_deaths_unc <-  readr::read_rds("Results/Sib_deaths_F50_coh_19206000_unconditional.Rds")
 c_deaths_unc %>% filter(cohort %in% c(1920,2000))
 c_deaths_unc %>% head()
@@ -259,13 +209,9 @@ sdeath <- rbind(c_deaths_uncL, c_deaths_full %>% mutate(type = "conditional")) %
         axis.title.y = element_text(size = 13),
         text = element_text(size = 12))
 sdeath
-ggsave(paste0(fig_path, "/Sibs_mx_con_uncon_cohort.png"), sdeath, width = 10, height = 6)
-
-
+#ggsave(paste0(fig_path, "/Sibs_mx_con_uncon_cohort.png"), sdeath, width = 10, height = 6)
 
 ######
-
-
 df_sib_deaths_full <- data.frame()
 df_sib_deaths_full <- foreach(cohort = c("1920", "1940", "1960", "1980", "2000", "2020"),
                               .combine = "rbind",
@@ -319,11 +265,8 @@ df_sib_deaths_full <- foreach(cohort = c("1920", "1940", "1960", "1980", "2000",
   }
 
 df_sib_deaths_full %>% head()
-saveRDS(df_sib_deaths_full, "Results/Sib_deaths_F10_50_coh_1920_2020_conditional.Rds")
-
-df_sib_deaths_full <- readr::read_rds("Results/Sib_deaths_F10_50_coh_1920_1950_conditional.Rds")
-######
-
+#saveRDS(df_sib_deaths_full, "Results/Sib_deaths_F10_50_coh_1920_2020_conditional.Rds")
+df_sib_deaths_full <- readr::read_rds("Results/Sib_deaths_F10_50_coh_1920_2020_conditional.Rds")
 df_sib_death_full %>% head()
 df_sib_deaths_full$cohort <- as.numeric(df_sib_deaths_full$cohort)
 df_sib_deaths_full$focal_age <- as.numeric(df_sib_deaths_full$focal_age)
@@ -372,9 +315,6 @@ for(ch in seq(1920,2020,20)){
   con_df <- rbind(temp_female, temp_male)
   c_deaths_full <- rbind(c_deaths_full, con_df)}
 }
-
-c_deaths_full %>% filter(numbers==2,cohort==1940)
-
 
 la3 <- c("1920" = "1920 Cohort" ,
         "1940" = "1940 Cohort" ,

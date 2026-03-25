@@ -4,24 +4,10 @@
 \alias{ys_PMD_optimised_con}
 \title{Title Younger siblings probability death function2}
 \usage{
-ys_PMD_optimised_con(
-  y,
-  y_d,
-  s1_range,
-  mfvecs,
-  mmvecs,
-  ffvecs,
-  fmvecs,
-  Q,
-  birth_ratio,
-  time,
-  combined_sex = FALSE
-)
+ys_PMD_optimised_con(y, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time)
 }
 \arguments{
 \item{y}{Scalar. Age of Focal individual}
-
-\item{s1_range}{Vector. Age range of Focal's younger siblings}
 
 \item{mfvecs}{List. Time-dependent list of age-specific mortality rates for females}
 
@@ -36,6 +22,8 @@ ys_PMD_optimised_con(
 \item{birth_ratio}{Scalar. Ratio of male to females born}
 
 \item{time}{Character. The time-period at present which corresponds to Focal's age (e.g., Focal could be 10 in "2020")}
+
+\item{s1_range}{Vector. Age range of Focal's younger siblings}
 
 \item{combined_sex}{Boolean. If TRUE we combine sisters and brothers; if FALSE we return both vectors.}
 }

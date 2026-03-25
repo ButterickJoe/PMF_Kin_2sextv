@@ -16,7 +16,7 @@ prob_ages_parents(mvecs, fvecs, alpha, filter = TRUE, time)
 \item{time}{year we wish output for}
 }
 \value{
-probability mother/father of age 0, 100 when having offspring
+probability mother/father of age when having offspring
 }
 \description{
 Title Two sex time-variant probability of parenting
