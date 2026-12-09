@@ -13,7 +13,7 @@
 #'
 #' @return Vector: if combined = TRUE and overll pmf of the number of younger siblings; if FALSE pmfs for sisters and brothers
 #' @export
-ys_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time, combined_sex = FALSE) {
+ys_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time, combined_sex = FALSE) {
 
   # Sibs are younger than Focal
   if (y <= min(s1_range)) { stop("Younger siblings has to be strictly younger") }
@@ -97,63 +97,70 @@ ys_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
   for (idx in seq_along(actual_ages_of_mothering)) {
     age_to_index[[as.character(actual_ages_of_mothering[idx])]] <- idx
   }
+
   # Cache mother PMFs (U_kin_death(b_foc, b_ys-1) %*% mother_vec)
   mother_pmf_cache <- new.env(hash = TRUE, size = n_ages * length(s1_range))
 
+  # NOTE (conditional independence): births in different years are NOT independent marginally,
+  # because they share the mother's survival path. Conditional on the mother being alive, the
+  # per-year birth-and-survival pmfs are independent. We therefore condition on m = the number
+  # of sibling-birth years (in chronological order) for which the mother is alive, convolve the
+  # first m conditionally independent pmfs, and mix over m with P(M = m).
+  birth_order <- order(s1_range, decreasing = TRUE)  # chronological: larger s1 = earlier birth
+  M <- length(s1_range)
+  delta0 <- c(1, rep(0, Q - 1L))
+
   #### Main loop over ages of mother when she had Focal:
-  # Summing over conditional ages of mother at Focal (b_foc)
   for (i in seq_len(n_ages)) {
     mum_age_foc <- actual_ages_of_mothering[i]
     age_mum_ys_vec <- age_matrix[i, ]
     valid_conditions <- valid_conditions_matrix[i, ]
-    # age-specific list of younger sibs pmfs to convolve to get totals within s1_range
-    pmf_list_j <- lapply(seq_along(s1_range), function(j) {
-      s1 <- s1_range[j]; age_mum_ys <- age_mum_ys_vec[j]; time_mother_ys_ch <- time_mother_ys_ch_values[j]
-      # Mother pmf at sibling's birth (cached)
-      cache_key <- paste(mum_age_foc, age_mum_ys, time_mother_foc_ch, sep = "_")
+
+    # Mother's probability of being alive at each sibling birth, given alive at Focal's birth
+    S_alive <- numeric(M)
+    for (j in seq_len(M)) {
+      cache_key <- paste(mum_age_foc, age_mum_ys_vec[j], time_mother_foc_ch, sep = "_")
       mother_pmf_at_ys <- mother_pmf_cache[[cache_key]]
       if (is.null(mother_pmf_at_ys)) {
-        mother_pmf_at_ys <- U_kin_death(mum_age_foc, age_mum_ys - 1L, list(mfvecs, mmvecs), time_mother_foc_ch, Q) %*% mother_vec
+        mother_pmf_at_ys <- U_kin_death(mum_age_foc, age_mum_ys_vec[j] - 1L, list(mfvecs, mmvecs), time_mother_foc_ch, Q) %*% mother_vec
         mother_pmf_cache[[cache_key]] <- mother_pmf_at_ys
       }
-      # Default pmf is 0 kin : c(1, 0, 0, ..., 1, 0, 0, ...)
-      default_pp <- c(c(1, rep(0, Q - 1L)), c(1, rep(0, Q - 1L)))
-      # Not default if constraints are satisfied!
+      S_alive[j] <- as.numeric(mother_pmf_at_ys[2L])  # P(mother alive at birth j)
+    }
+    S_ord <- cummin(pmin(1, S_alive[birth_order]))    # chronological, non-increasing
+    S_full <- c(1, S_ord, 0)
+    p_m <- S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]  # P(alive for exactly m births), m = 0..M
+
+    # Conditional pmfs for each birth year GIVEN the mother is alive at that birth
+    cond_pmf <- lapply(seq_len(M), function(j) {
+      age_mum_ys <- age_mum_ys_vec[j]; time_mother_ys_ch <- time_mother_ys_ch_values[j]
       if (valid_conditions[j]) {
         fert_data_list <- Q_mother[[time_mother_ys_ch]]
         if (!is.null(fert_data_list) && age_mum_ys <= max_mothering_age) {
           age_idx <- age_to_index[[as.character(age_mum_ys)]]
           if (!is.null(age_idx)) {
-            # Get Q matrices for the given reproduction age and time
             Q_mats <- fert_data_list[[age_idx]]
-            Q_ys <- Q_mats$Q_sis
-            Q_yb <- Q_mats$Q_bro
-            # Newborn younger siblings pmfs
-            #ys_newborns <- block_diag_function(list(Q_ys, Q_yb)) %*% mother_pmf_at_ys
-            ys_newborns <- c(
-              Q_ys %*% mother_pmf_at_ys[Q_seq],
-              Q_yb %*% mother_pmf_at_ys[Q_seq2]
-            )
-            # Younger siblings survived to age s1:
-            U_prob <- u_prob_ys_list[[j]]; pp <- U_prob %*% ys_newborns
-            return(pp)
+            ys_newborns <- c(Q_mats$Q_sis %*% mother_vec[Q_seq],
+                             Q_mats$Q_bro %*% mother_vec[Q_seq2])
+            pp <- as.numeric(u_prob_ys_list[[j]] %*% ys_newborns)
+            return(list(sis = pp[Q_seq], bro = pp[Q_seq2]))
           }
         }
       }
-      return(default_pp)
+      list(sis = delta0, bro = delta0)
     })
+    cond_pmf <- cond_pmf[birth_order]
 
-    # Separate and convolve the results
-    sisters_list <- lapply(pmf_list_j, function(pp) pp[Q_seq]); brothers_list <- lapply(pmf_list_j, function(pp) pp[Q_seq2])
-    # Total siblings are the convolutions of the age-specific pfmss
-    tot_sis <- convoluion_nth(length(sisters_list), sisters_list); tot_bro <- convoluion_nth(length(brothers_list), brothers_list)
-    if (combined_sex) {
-      # Combine sisters and brothers PMFs
-      dist_mat_mum[, i] <- convoluion_nth(2, list(tot_sis, tot_bro))
-    } else {
-      # Store separate PMFs for sisters and brothers
-      dist_mat_mum[, i] <- c(tot_sis, tot_bro)
+    # Mix over mother's survival scenario m; within each scenario, convolve independent pieces
+    cum_sis <- delta0; cum_bro <- delta0
+    scen <- function(s, b) if (combined_sex) convoluion_nth(2, list(s, b)) else c(s, b)
+    tot <- p_m[1L] * scen(cum_sis, cum_bro)
+    for (m in seq_len(M)) {
+      cum_sis <- convoluion_nth(2, list(cum_sis, cond_pmf[[m]]$sis))
+      cum_bro <- convoluion_nth(2, list(cum_bro, cond_pmf[[m]]$bro))
+      tot <- tot + p_m[m + 1L] * scen(cum_sis, cum_bro)
     }
+    dist_mat_mum[, i] <- tot
   }
   # Final: times the PMFs by probabilities of ancestral events, and sum!
   matrix_result <- (dist_mat_mum * rho_probs_mat) %*% rep(1, ncol(dist_mat_mum))

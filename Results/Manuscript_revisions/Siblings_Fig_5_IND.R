@@ -60,7 +60,7 @@ df_sibs_full <- foreach(cohort = year_series_ch,
     osibs <- osibs[,1]
     if(age_focal == 0){ysibs <- c(1,rep(0,6),1,rep(0,6))}
     else{
-    ysibs <- ys_PMF_optimised(age_focal,
+    ysibs <- ys_PMF_optimised_IND(age_focal,
                                max(0,age_focal-mother_fertile_range_max-1):(age_focal-1),
                                mort_female_1938_2070,
                                mort_male_1938_2070,
@@ -81,8 +81,8 @@ df_sibs_full <- foreach(cohort = year_series_ch,
     )
   }
 
-#saveRDS(df_sibs_full, "Results/Sibs_F0_40_coh_1940_2070_full.Rds")
-#df_sibs_full <- read_rds("Results/Sibs_F0_40_coh_1940_2070_full.Rds")
+#saveRDS(df_sibs_full, "Results/Sibs_F0_40_coh_1940_2070_full_IND.Rds")
+df_sibs_full <- read_rds("Results/Sibs_F0_40_coh_1940_2070_full_IND.Rds")
 df_sibs_full <- df_sibs_full %>% filter(period > 1970, period <= 2070)
 df_sibs_full$cohort <- as.numeric(df_sibs_full$cohort)
 df_sibs_full$period <- as.numeric(df_sibs_full$period)
@@ -126,7 +126,7 @@ sibs_coh_per_plt <- df_sibs_full_long %>%
 
 
 sibs_coh_per_plt
-#ggsave(paste0(fig_path, "/Siblings_PC.png"), sibs_coh_per_plt, width = 10, height = 8)
+ggsave(paste0(fig_path, "/Siblings_PC_IND.png"), sibs_coh_per_plt, width = 10, height = 8)
 
 
 

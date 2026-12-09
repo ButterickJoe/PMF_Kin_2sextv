@@ -17,14 +17,14 @@ f_age <- 50
 auncs_df <- data.frame()
 for(cohort in c("1980" , "2000" , "2020")){
   year_ch <- as.character( as.numeric(cohort) + f_age )
-  probss <- auncles_PMF_optimised1(f_age, (f_age-30):(100),
+  probss <- auncles_PMF_optimised_IND(f_age, (f_age-30):(100),
                                    mort_female_1938_2070,
                                    mort_male_1938_2070,
                                    fert_female_1938_2070,
                                    fert_male_1938_2070,
                                    10,
                                    0.51,
-                                   year_ch, 10)
+                                   year_ch)
   temp <- data.frame(numbers = seq(0, 9),
                      prob_aunt = probss[1:10],
                      prob_unc = probss[11:20],
@@ -35,24 +35,22 @@ for(cohort in c("1980" , "2000" , "2020")){
 
 
 auncs_df %>% head()
-#saveRDS(auncs_df, "Results/Auncs_F_50_coh_1980_2020.Rds")
+#saveRDS(auncs_df, "Results/Auncs_F_50_coh_1980_2020_IND.Rds")
 #auncs_df <- readr::read_rds("Results/Auncs_F_50_coh_1980_2020.Rds")
 auncs_df_long <- auncs_df %>% reshape2::melt(id = c("numbers" , "age_focal" , "period")) %>%
   transmute(numbers = numbers, age_focal = age_focal, Year = period, Sex = variable, prob = value)
-stat_df <- auncs_df_long %>% dplyr::group_by(Sex,Year) %>%
+stat_df <- auncs_df_long %>%
+  dplyr::group_by(Sex, Year) %>%
   dplyr::summarise(
-    X = numbers*prob,
-    X2 = numbers^2*prob,
-    expectation = sum(X),
-    variance = sum(X2) - expectation^2,
-    X3 = numbers^3*prob,
-    s2 = sum(X2),
-    s3 = sum(X3),
-    m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-    skew = m3/((variance^(0.5))^(3)),
-    numbers = numbers,
-    prob = prob) %>%
-  ungroup()
+    expectation = sum(numbers * prob),
+    s2 = sum(numbers^2 * prob),
+    s3 = sum(numbers^3 * prob),
+    variance = pmax(0, s2 - expectation^2),
+    sd = sqrt(variance),
+    m3 = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew = dplyr::if_else(variance > .Machine$double.eps, m3 / (variance^1.5), 0),
+    .groups = "drop"
+  )
 to_add <- stat_df %>% dplyr::select(Sex, Year, expectation, variance, skew)
 max_prob <- max(auncs_df_long$prob)
 max_numbers <- max(auncs_df_long$numbers)
@@ -135,21 +133,18 @@ nibs_df %>% head()
 #nibs_df <- readr::read_rds("Results/Nibs_F_50_coh_1980_2020.Rds")
 nibs_df_long <- nibs_df %>% reshape2::melt(id = c("numbers" , "age_focal" , "period")) %>%
   transmute(numbers = numbers, age_focal = age_focal, Year = period, Sex = variable, prob = value)
-to_add <- stat_df %>% dplyr::select(Sex, Year, expectation, variance, skew)
-stat_df <- nibs_df_long %>% dplyr::group_by(Sex,Year) %>%
+stat_df <- nibs_df_long %>%
+  dplyr::group_by(Sex, Year) %>%
   dplyr::summarise(
-    X = numbers*prob,
-    X2 = numbers^2*prob,
-    expectation = sum(X),
-    variance = sum(X2) - expectation^2,
-    X3 = numbers^3*prob,
-    s2 = sum(X2),
-    s3 = sum(X3),
-    m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-    skew = m3/((variance^(0.5))^(3)),
-    numbers = numbers,
-    prob = prob) %>%
-  ungroup()
+    expectation = sum(numbers * prob),
+    s2 = sum(numbers^2 * prob),
+    s3 = sum(numbers^3 * prob),
+    variance = pmax(0, s2 - expectation^2),
+    sd = sqrt(variance),
+    m3 = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew = dplyr::if_else(variance > .Machine$double.eps, m3 / (variance^1.5), 0),
+    .groups = "drop"
+  )
 to_add <- stat_df %>% dplyr::select(Sex, Year, expectation, variance, skew)
 max_prob <- max(nibs_df_long$prob)
 max_numbers <- max(nibs_df_long$numbers)
@@ -208,20 +203,18 @@ nibs_plt
 
 ############### Combined with Nieces and Nephews
 kin_full <- rbind(nibs_df_long, auncs_df_long)
-stat_df <- kin_full %>% dplyr::group_by(Sex,Year) %>%
+stat_df <- kin_full %>%
+  dplyr::group_by(Sex, Year) %>%
   dplyr::summarise(
-    X = numbers*prob,
-    X2 = numbers^2*prob,
-    expectation = sum(X),
-    variance = sum(X2) - expectation^2,
-    X3 = numbers^3*prob,
-    s2 = sum(X2),
-    s3 = sum(X3),
-    m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-    skew = m3/((variance^(0.5))^(3)),
-    numbers = numbers,
-    prob = prob) %>%
-  ungroup()
+    expectation = sum(numbers * prob),
+    s2 = sum(numbers^2 * prob),
+    s3 = sum(numbers^3 * prob),
+    variance = pmax(0, s2 - expectation^2),
+    sd = sqrt(variance),
+    m3 = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew = dplyr::if_else(variance > .Machine$double.eps, m3 / (variance^1.5), 0),
+    .groups = "drop"
+  )
 to_add <- stat_df %>% dplyr::select(Sex, Year, expectation, variance, skew)
 max_prob <- max(kin_full$prob)
 max_numbers <- max(kin_full$numbers)
@@ -276,6 +269,7 @@ nau <- kin_full %>%
         axis.title.x = element_text(size = 13),
         axis.title.y = element_text(size = 13),
         text = element_text(size = 12))
+nau
 fig_path <- "Results/Figures"
-#ggsave(paste0(fig_path, "/ANIbs_C.png"), nau, width = 10, height = 9)
+ggsave(paste0(fig_path, "/ANIbs_C_IND.png"), nau, width = 10, height = 9)
 

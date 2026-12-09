@@ -53,7 +53,10 @@ os_PMD_optimised_con <- function(y, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_rat
   }
 
   # Mother's age probs
-  probable_ages_parenting <- prob_ages_parents(list(mfvecs[1], mmvecs[1]), list(ffvecs[1], fmvecs[1]), birth_ratio, filter = FALSE, time = time_mother_foc_ch)
+  probable_ages_parenting <- prob_ages_parents(
+    list(mfvecs, mmvecs), list(ffvecs, fmvecs),
+    birth_ratio, filter = TRUE, time = time_mother_foc_ch
+  )
   #probable_ages_parenting <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, filter = TRUE, time = time_mother_foc_ch)
   probable_ages_mother <- probable_ages_parenting[[1]][["mother_prob"]]
   actual_ages_of_parenting <- which(probable_ages_mother > 0) - 1L # R list issue (0 = 1 and so on)
@@ -145,8 +148,14 @@ os_PMD_optimised_con <- function(y, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_rat
       s1_ch <- as.character(s1)
       # Pre-cached Transition Matrices and Fertility
       T_os <- T_os_cache[[s1_ch]]
-      U_birth <- U_birth_cache[[s1_ch]]
       fert_data <- mother_off_pmfs[[time_mother_os_ch]]
+      idx_os <- 1L + age_mum_os
+      if (is.null(fert_data) || is.null(T_os) || is.null(U_birth) ||
+          idx_os < 1L || idx_os > length(fert_data$newborn_osis)) {
+        next
+      }
+
+      U_birth <- U_birth_cache[[s1_ch]]
       n_os <- fert_data$newborn_osis[[1L + age_mum_os]]
       n_ob <- fert_data$newborn_obro[[1L + age_mum_os]]
       older_sibs_at_birth <- c(n_os, n_ob)
@@ -175,7 +184,8 @@ os_PMD_optimised_con <- function(y, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_rat
     tot_bro <- convoluion_nth(length(s1_range_actual), brothers_list_born)
 
     # Conditional on those born > 0, and died between Focal 0 and age y, appropriately normalised over all ages
-    sisters_vec <- sisters_vec / pi_f_vec[i]; brothers_vec <- brothers_vec / pi_m_vec[i]
+    sisters_vec <- if (pi_f_vec[i] > 0) sisters_vec / pi_f_vec[i] else rep(0, Q)
+    brothers_vec <- if (pi_m_vec[i] > 0) brothers_vec / pi_m_vec[i] else rep(0, Q)
     dist_mat_con[, i] <- c(sisters_vec, brothers_vec)
     dist_mat_born[, i] <- c(tot_sis, tot_bro)
   }

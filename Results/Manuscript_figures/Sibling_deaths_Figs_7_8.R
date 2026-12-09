@@ -40,7 +40,7 @@ WWII_mort_plt <- rbind(m_df_female, m_df_male) %>% filter(period %in% seq(1930, 
   ggplot(aes(x = age, y = log(1-suv_prob), color = period)) +
   geom_line(aes(group = factor(period))) + facet_wrap(~sex) +
     theme(legend.position = "top")
-
+WWII_mort_plt
 mother_fertile_range_max <- which(fert_female_1938_2070[[1]][["f_vec"]]>0) %>% length()
 year_series <- seq(1951,2020)
 year_series_ch <- as.character(year_series)
@@ -78,7 +78,7 @@ df_sib_deaths <- foreach(cohort = c("1920" , "1960" , "2000"),
                               7,
                               0.55,
                               year_ch)
-   ysibs <- ys_PMD_optimised_con(age_focal_fixed,
+   ysibs <- ys_PMD_optimised_con_IND(age_focal_fixed,
                               mort_female_1938_2070,
                               mort_male_1938_2070,
                               fert_female_1938_2070,
@@ -86,10 +86,10 @@ df_sib_deaths <- foreach(cohort = c("1920" , "1960" , "2000"),
                               7,
                               0.55,
                               year_ch)
-   osibs_death <- osibs[[1]][,1]
-   ysibs_death <- ysibs[[1]][,1]
-   osibs_ever_born <- osibs[[2]][,1]
-   ysibs_ever_born <- ysibs[[2]][,1]
+   osibs_death <- osibs[[1]]
+   ysibs_death <- ysibs[[1]]
+   osibs_ever_born <- osibs[[2]]
+   ysibs_ever_born <- ysibs[[2]]
    temp <- rbind(
      data.frame(numbers = seq(0, 6),
                  prob_Ysis = ysibs_death[1:7],
@@ -110,16 +110,13 @@ df_sib_deaths <- foreach(cohort = c("1920" , "1960" , "2000"),
      )
    temp
 }
-stopCluster(cl)
-stopImplicitCluster()
 
-#saveRDS(df_sib_deaths, "Results/Sib_deaths_F50_coh_19206000_conditional.Rds")
-df_sib_deaths <- readr::read_rds("Results/Sib_deaths_F50_coh_19206000_conditional.Rds")
+saveRDS(df_sib_deaths, "Results/Sib_deaths_F50_coh_19206000_conditional_IND.Rds")
+df_sib_deaths <- readr::read_rds("Results/Sib_deaths_F50_coh_19206000_conditional_IND.Rds")
 df_sib_deaths$cohort <- as.numeric(df_sib_deaths$cohort)
 df_sib_deaths$focal_age <- as.numeric(df_sib_deaths$focal_age)
 df_sib_deaths
 age_focal_fixed <- 50
-
 c_deaths_full <- data.frame()
 for(ch in c(1920, 1960, 2000)){
 
@@ -169,22 +166,89 @@ for(ch in c(1920, 1960, 2000)){
 c_deaths_full %>% filter(cohort %in% c(1920,2000))
 
 ## import the unconditional data and join
-c_deaths_unc <-  readr::read_rds("Results/Sib_deaths_F50_coh_19206000_unconditional.Rds")
+df_sib_deaths_unc <- data.frame()
+age_focal_fixed <- 50
+df_sib_deaths_unc <- foreach(cohort = c("1920" , "1960" , "2000"),
+                         .combine = "rbind", .inorder = FALSE) %dopar% {
+                           year <- as.numeric(cohort) + age_focal_fixed
+                           year_ch <- as.character(year)
+                           osibs <- os_PMD_optimised(age_focal_fixed, (age_focal_fixed+1):99,
+                                                         mort_female_1938_2070,
+                                                         mort_male_1938_2070,
+                                                         fert_female_1938_2070,
+                                                         fert_male_1938_2070,
+                                                         7,
+                                                         0.55,
+                                                         year_ch,
+                                                         FALSE)
+                           ysibs <- ys_PMD_optimised_IND(age_focal_fixed, 0 :(age_focal_fixed-1),
+                                                             mort_female_1938_2070,
+                                                             mort_male_1938_2070,
+                                                             fert_female_1938_2070,
+                                                             fert_male_1938_2070,
+                                                             7,
+                                                             0.55,
+                                                             year_ch,
+                                                             FALSE)
+                           osibs_death <- osibs[,1]
+                           ysibs_death <- ysibs
+
+                           temp <- data.frame(numbers = seq(0, 6),
+                                        prob_Ysis = ysibs_death[1:7],
+                                        prob_Ybro = ysibs_death[8:14],
+                                        prob_Osis = osibs_death[1:7],
+                                        prob_Obro = osibs_death[8:14],
+                                        focal_age = age_focal_fixed,
+                                        cohort = cohort,
+                                        type = "Unconditional deaths")
+                           temp
+                         }
+
+df_sib_deaths_unc %>% head()
+saveRDS(df_sib_deaths_unc, "Results/Sib_deaths_F50_coh_19206000_unconditional_IND.Rds")
+
+df_sib_deaths_unc %>% head()
+df_sib_deaths_unc %>% filter(cohort==2000) %>% pull(prob_Ysis) %>% sum()
+
+c_deaths_unc <- df_sib_deaths_unc
+#c_deaths_unc <-  readr::read_rds("Results/Sib_deaths_F50_coh_19206000_unconditional.Rds")
+c_deaths_unc %>% head()
 c_deaths_unc %>% filter(cohort %in% c(1920,2000))
 c_deaths_unc %>% head()
-c_deaths_uncL <- c_deaths_unc %>% filter(cohort %in% c(1920,1960,2000)) %>%
-  reshape2::melt(id = c("cohort", "focal_age","numbers")) %>%
+c_deaths_uncL <- c_deaths_unc %>%
+  dplyr::filter(cohort %in% c(1920, 1960, 2000)) %>%
+  tidyr::pivot_longer(
+    cols = c(prob_Ysis, prob_Ybro, prob_Osis, prob_Obro),
+    names_to = "sex",
+    values_to = "prob"
+  ) %>%
+  dplyr::transmute(
+    cohort = cohort,
+    focal_age = focal_age,
+    numbers = numbers,
+    prob = prob,
+    sex = sex,
+    type = "unconditional"
+  )
+
+c_deaths_uncL <- c_deaths_uncL %>% pivot_wider(names_from = sex, values_from = prob)
+c_deaths_uncL %>% head()
+c_deaths_uncL <- c_deaths_uncL %>%
+  group_by(cohort, focal_age) %>%
+  mutate(prob_sis_t = convoluion_nth(2, list(prob_Ysis, prob_Osis) ),
+         prob_bro_t = convoluion_nth(2, list(prob_Ybro, prob_Obro) )) %>%
+  dplyr::select(cohort, focal_age, numbers, prob_sis_t, prob_bro_t) %>%
+  reshape2::melt(id = c("cohort", "focal_age", "numbers")) %>%
   transmute(cohort = cohort,
             focal_age = focal_age,
             numbers = numbers,
-            prob = value,
             sex = variable,
+            prob = value,
             type = "unconditional")
 
-c_deaths_full %>% head()
-c_deaths_uncL %>% head()
-c_deaths_uncL$sex <- ifelse(c_deaths_uncL$sex == "prob_sis" , "Female", "Male")
 
+c_deaths_uncL$sex <- ifelse(( c_deaths_uncL$sex == "prob_bro_t" ) , "Male", "Female")
+c_deaths_uncL %>% head()
 
 la <- c(`50` = "Focal 50",
         "2000" = "Cohort 2000" ,
@@ -209,7 +273,18 @@ sdeath <- rbind(c_deaths_uncL, c_deaths_full %>% mutate(type = "conditional")) %
         axis.title.y = element_text(size = 13),
         text = element_text(size = 12))
 sdeath
-#ggsave(paste0(fig_path, "/Sibs_mx_con_uncon_cohort.png"), sdeath, width = 10, height = 6)
+ggsave(paste0(fig_path, "/Sibs_mx_con_uncon_cohort_IND.png"), sdeath, width = 10, height = 6)
+
+
+
+
+
+
+
+
+
+############# Last fugre
+
 
 ######
 df_sib_deaths_full <- data.frame()
@@ -229,7 +304,7 @@ df_sib_deaths_full <- foreach(cohort = c("1920", "1940", "1960", "1980", "2000",
                                   7,
                                   0.55,
                                   year_ch)
-    ysibs <- ys_PMD_optimised_con(age_focal,
+    ysibs <- ys_PMD_optimised_con_IND(age_focal,
                                   mort_female_1938_2070,
                                   mort_male_1938_2070,
                                   fert_female_1938_2070,
@@ -238,11 +313,11 @@ df_sib_deaths_full <- foreach(cohort = c("1920", "1940", "1960", "1980", "2000",
                                   0.55,
                                   year_ch)
 
-    osibs_death <- osibs[[1]][,1]
-    ysibs_death <- ysibs[[1]][,1]
+    osibs_death <- osibs[[1]]
+    ysibs_death <- ysibs[[1]]
 
-    osibs_ever_born <- osibs[[2]][,1]
-    ysibs_ever_born <- ysibs[[2]][,1]
+    osibs_ever_born <- osibs[[2]]
+    ysibs_ever_born <- ysibs[[2]]
 
     rbind(
       data.frame(numbers = seq(0, 6),
@@ -265,9 +340,13 @@ df_sib_deaths_full <- foreach(cohort = c("1920", "1940", "1960", "1980", "2000",
   }
 
 df_sib_deaths_full %>% head()
-#saveRDS(df_sib_deaths_full, "Results/Sib_deaths_F10_50_coh_1920_2020_conditional.Rds")
-df_sib_deaths_full <- readr::read_rds("Results/Sib_deaths_F10_50_coh_1920_2020_conditional.Rds")
-df_sib_death_full %>% head()
+saveRDS(df_sib_deaths_full, "Results/Sib_deaths_F10_50_coh_1920_2020_conditional_IND.Rds")
+
+stopCluster(cl)
+stopImplicitCluster()
+
+df_sib_deaths_full <- readr::read_rds("Results/Sib_deaths_F10_50_coh_1920_2020_conditional_IND.Rds")
+df_sib_deaths_full %>% head()
 df_sib_deaths_full$cohort <- as.numeric(df_sib_deaths_full$cohort)
 df_sib_deaths_full$focal_age <- as.numeric(df_sib_deaths_full$focal_age)
 c_deaths_full <- data.frame()
@@ -327,13 +406,15 @@ la3 <- c("1920" = "1920 Cohort" ,
 
 
 pltc <- c_deaths_full %>% mutate(type = "conditional") %>%
-  filter(numbers < 3) %>%
-  ggplot(aes(x = focal_age, y = prob, color = factor(numbers))) +
-  facet_grid(sex~cohort, labeller = as_labeller(la3)) +
-  geom_line(position = "dodge", stat = "identity") + theme_bw() +
+  filter(numbers %in% c(1,2)) %>%
+  ggplot(aes(x = focal_age, y = prob)) +
+  facet_wrap(~sex) +
+  geom_line(aes(linetype = factor(numbers),
+                color = factor(cohort))) + theme_bw() +
   theme(legend.position = "top") +
   labs(y = "Conditinal probability of losing a kin",
-       color = "Numbers",
+       color = "Cohort",
+       linetype = "Numbers",
        x = "Age of Focal") +
   theme(legend.position = "top",
         strip.text = element_text(size = 13),
@@ -341,7 +422,9 @@ pltc <- c_deaths_full %>% mutate(type = "conditional") %>%
         axis.text.y = element_text(size = 12),
         axis.title.x = element_text(size = 13),
         axis.title.y = element_text(size = 13),
-        text = element_text(size = 12))
+        text = element_text(size = 12)) +
+  guides(color = guide_legend(nrow = 1),
+         linetype = guide_legend(nrow = 1))
 
 pltc
-ggsave(paste0(fig_path, "/Sibs_mx_con_cohort_ageF.png"), pltc, width = 10, height = 6)
+ggsave(paste0(fig_path, "/Sibs_mx_con_cohort_ageF_IND.png"), pltc, width = 10, height = 6)

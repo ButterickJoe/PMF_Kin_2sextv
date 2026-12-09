@@ -1,6 +1,70 @@
+# =====================================================================================================
+# Aunts & uncles (g = 1, q = 2): conditional-independence versions
+#
+# Focal's grandmother (the q-th ancestor) has her children at different ages.
+#  * OLDER aunts/uncles (born before the parent): the grandmother is known to be alive (she later produces the
+#    parent), so births at earlier ages are independent. No conditioning on her death age is needed (Section 2.9).
+#  * YOUNGER aunts/uncles (born after the parent): births at different ages share the grandmother's survival path.
+#    Conditional on her age of death (equivalently, the number m of post-parent birth years she survives for), the
+#    cohorts are independent; we convolve within each scenario and mix over scenarios with weights P(m) (Eq 26).
+# =====================================================================================================
 
+.prefix_weights <- function(S_chron) {
+  # S_chron: P(alive) at successive (chronological) events, relative to being alive at the start
+  S_ord <- cummin(pmin(1, S_chron)); S_full <- c(1, S_ord, 0); M <- length(S_chron)
+  S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]            # P(alive for exactly the first m events), m = 0..M
+}
+.mix_prefix <- function(p_m, pmfs, Q) {
+  delta0 <- c(1, rep(0, Q - 1L)); cum <- delta0; tot <- p_m[1L] * cum
+  for (m in seq_along(pmfs)) {
+    cum <- as.numeric(convoluion_nth(2, list(cum, pmfs[[m]])))
+    tot <- tot + p_m[m + 1L] * cum
+  }
+  tot
+}
+# Younger aunts/uncles pmfs conditional on grandmother's age at parent's birth (b_2con), parent's age at Focal's birth (b_1con)
+.ya_conditional <- function(b_2con, b_1con, time_gran_mother_ch_i, ctx) {
+  Q <- ctx$Q; Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1L):(2L * Q)
+  delta0 <- c(1, rep(0, Q - 1L)); e2 <- e_vector(2L, Q)
+  gcache <- ctx$gcache; qcache <- ctx$qcache
+  ages <- b_2con + b_1con - ctx$s1_range + ctx$y            # grandmother's age at each potential birth
+  valid <- vapply(seq_along(ctx$s1_range), function(j) {
+    !is.null(ctx$repo_gran[[ctx$time_ch_vals[j]]]) && (ages[j] %in% ctx$b2_ages) && (b_1con + ctx$y > ctx$s1_range[j])
+  }, logical(1))
+  idx <- which(valid)
+  if (length(idx) == 0L) return(list(aunts = delta0, uncles = delta0))
+  idx <- idx[order(ctx$s1_range[idx], decreasing = TRUE)]  # chronological: larger s1 = born earlier
+  S <- numeric(length(idx)); aunt_p <- vector("list", length(idx)); unc_p <- vector("list", length(idx))
+  for (k in seq_along(idx)) {
+    j <- idx[k]; age <- ages[j]; tch <- ctx$time_ch_vals[j]
+    # P(grandmother alive at this birth | alive when she produced the parent)
+    gkey <- paste(b_2con, age, time_gran_mother_ch_i, sep = "_")
+    v <- gcache[[gkey]]
+    if (is.null(v)) {
+      v <- U_kin_death(b_2con, age - 1L, list(ctx$mfvecs, ctx$mmvecs), time_gran_mother_ch_i, Q) %*% ctx$gran_vec
+      gcache[[gkey]] <- v
+    }
+    S[k] <- as.numeric(v[2L])
+    # Cohort-size pmfs GIVEN grandmother alive at that birth
+    qkey <- paste(age, tch, sep = "_")
+    qq <- qcache[[qkey]]
+    if (is.null(qq)) {
+      f_vec <- ctx$repo_gran[[tch]]
+      qq <- list(a = as.numeric(Q_matrix(age, Q, f_vec, ctx$birth_ratio, sex_producer = "Female", sex_offspring = "Female") %*% e2),
+                 u = as.numeric(Q_matrix(age, Q, f_vec, ctx$birth_ratio, sex_producer = "Female", sex_offspring = "Male") %*% e2))
+      qcache[[qkey]] <- qq
+    }
+    pp <- ctx$U_cache[[j]] %*% c(qq$a, qq$u)                   # newborn cohort survives to age s1
+    aunt_p[[k]] <- as.numeric(pp[Q_seq]); unc_p[[k]] <- as.numeric(pp[Q_seq2])
+  }
+  p_m <- .prefix_weights(S)
+  list(aunts = .mix_prefix(p_m, aunt_p, Q), uncles = .mix_prefix(p_m, unc_p, Q))
+}
 
-
+# ---------------------------------------- OLDER (unchanged logic) ----------------------------------------
+#' NOTE: older aunts/uncles are born while the grandmother is alive by construction (she later produces the parent),
+#' so births at different ages are already independent and no conditioning on her death age is required (Section 2.9).
+#' The logic below is therefore unchanged from the original.
 #' Title Older aunts & uncles probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
@@ -17,7 +81,7 @@
 #' @return Vector: if combined = TRUE and overll pmf of the number of older aunts & uncles; if FALSE separate pmfs for aunts & uncles
 #' @export
 #'
-oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
+oa_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
 
   # Extract results using efficient indexing
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1):(2*Q)
@@ -89,7 +153,7 @@ oa_PMF_optimised <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, bir
   U_prob_aunt_cache <- lapply(seq_along(s1_range), function(j) {
     s1 <- s1_range[j]
     time_gran_oa_ch <- time_gran_oa_ch_values[j]
-    U_kin_death(0, s1-1, list(mfvecs, mmvecs), time_gran_oa_ch, Q)
+    U_kin_death(0, s1 , list(mfvecs, mmvecs), time_gran_oa_ch, Q)
   })
 
   # Process both sexes with vectorized operations

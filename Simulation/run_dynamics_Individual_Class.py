@@ -7,7 +7,7 @@ import pandas as pd
 import random
 import csv
 import os
-import Individual_Class as boid
+import Individual_Class_extended as boid
 
 # Paramaamamamama
 N = 5000 
@@ -16,7 +16,7 @@ start_time = 60
 n_sims = 500
 
 # Paths
-export_path = 'Sim/python_export/Kinship1/'
+export_path = 'Sim/python_export/Kinship_extended/'
 
 if not os.path.exists(export_path): os.makedirs(export_path)
 

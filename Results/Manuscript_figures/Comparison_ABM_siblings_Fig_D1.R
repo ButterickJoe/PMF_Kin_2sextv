@@ -15,6 +15,8 @@ for(replications in 1:500){
   kin_df <- rbind(kin_df, rep_df)
 }
 
+kin_df <- readr::read_rds("Sim_kin_network_rep_1_500.Rds")
+kin_df %>% head()
 kin_df <- kin_df %>%
   as.data.frame() %>%
   magrittr::set_colnames(c("Year", "Kin", "Kin_ID", "Kin_Alive", "Kin_Age",
@@ -44,94 +46,72 @@ df_sim_os %>% rename(focal_age = Age_Foc, mean_sibs = alive) %>%
   ylim(c(0,1.2)) + ggtitle("Simulation dots vs model blue: Older sisters + brothers, Foc born 2000")
 
 ### Numbers
-sim_df_OS2 <- dat_OS %>%
+dat_OS %>% head()
+sim_df_OS3 <- dat_OS %>%
+  dplyr::filter(Alive_Foc == 1) %>%
   dplyr::group_by(Foc_ID, Age_Foc, Sim_No) %>%
-  dplyr::summarise(number = sum(Alive)) %>%
-  dplyr::ungroup() %>%
-  dplyr::group_by(number, Sim_No, Foc_ID, Age_Foc) %>%
-  dplyr::summarise(number = mean(number),
-                   freq_number = n()) %>%
-  dplyr::group_by(number, Age_Foc) %>%
-  dplyr::summarise(rel_number = n()) %>%
-  dplyr::ungroup() %>%
+  dplyr::summarise(number = sum(Alive, na.rm = TRUE), .groups = "drop") %>%
+  dplyr::count(Age_Foc, number, name = "rel_number") %>%
+  dplyr::arrange(Age_Foc, number) %>%
   dplyr::group_by(Age_Foc) %>%
-  dplyr::summarise(normaliser = sum(rel_number),
-                   prob = rel_number/normaliser,
-                   number = number) %>%
+  dplyr::mutate(
+    prob        = rel_number / sum(rel_number),
+    cum_p       = cumsum(prob),
+    expectation = sum(number * prob),
+    s2          = sum(number^2 * prob),
+    s3          = sum(number^3 * prob),
+    variance    = s2 - expectation^2,
+    m3          = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew        = ifelse(variance > 0, m3 / (variance^1.5), NA_real_),
+    number_q95  = number[which(cum_p >= 0.95)[1]],
+    number_q05  = number[which(cum_p >= 0.05)[1]]
+  ) %>%
   dplyr::ungroup() %>%
-  group_by(Age_Foc) %>%
-  dplyr::summarise(X = number*prob,
-                   X2 = number^2*prob,
-                   X3 = number^3*prob,
-                   expectation = sum(X),
-                   variance = sum(X2) - expectation^2,
-                   s2 = sum(X2),
-                   s3 = sum(X3),
-                   m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-                   skew = m3/((variance^(0.5))^(3)),
-                   prob = prob,
-                   cum_p = cumsum(prob),
-                   number = number) %>%
-  ungroup()
-sim_df_OS3 <- sim_df_OS2 %>%
-  dplyr::transmute(age_Focal = Age_Foc,
-                   expectation = expectation,
-                   variance = variance,
-                   skew = skew,
-                   kin = "Older siblings",
-                   method = "Microsimulation",
-                   inv_cum_p_95 = ifelse(cum_p >= 0.95 , number, 20 ),
-                   inv_cum_p_05 = ifelse(cum_p >= 0.05 , number, 20 ),
-                   number = number,
-                   prob = prob) %>%
-  group_by(age_Focal) %>%
-  summarise(number_q95 = min(inv_cum_p_95),
-            number_q05 = min(inv_cum_p_05),
-            age_Focal = age_Focal,
-            expectation = expectation,
-            variance = variance,
-            skew = skew,
-            number = number,
-            prob = prob,
-            kin = "Older siblings",
-            method = "Microsimulation")
-df_os_pmf <- df_os_full
-df_os_pmf$X <- df_os_pmf$number*df_os_pmf$prob_sibs
-df_os_pmf$X2 <- df_os_pmf$number^2*df_os_pmf$prob_sibs
-df_os_pmf$X3 <- df_os_pmf$number^3*df_os_pmf$prob_sibs
-mat_df_OS1 <- df_os_pmf %>%
+  dplyr::transmute(
+    age_Focal   = Age_Foc,
+    expectation = expectation,
+    variance    = variance,
+    skew        = skew,
+    number_q95  = number_q95,
+    number_q05  = number_q05,
+    number      = number,
+    prob        = prob,
+    kin         = "Older siblings",
+    method      = "Microsimulation"
+  )
+
+mat_df_OS1 <- df_os_full %>%
+  dplyr::mutate(
+    X  = numbers * prob_sibs,
+    X2 = numbers^2 * prob_sibs,
+    X3 = numbers^3 * prob_sibs
+  ) %>%
+  dplyr::arrange(focal_age, numbers) %>%
   dplyr::group_by(focal_age) %>%
-  dplyr::summarise(expectation = sum(X),
-                   s2 = sum(X2),
-                   variance = s2 - expectation^2,
-                   s3 = sum(X3),
-                   m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-                   skew = m3/((variance^(0.5))^(3)),
-                   cum_p = cumsum(prob_sibs),
-                   number = numbers,
-                   prob = prob_sibs) %>%
+  dplyr::mutate(
+    expectation = sum(X),
+    s2          = sum(X2),
+    variance    = s2 - expectation^2,
+    s3          = sum(X3),
+    m3          = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew        = ifelse(variance > 0, m3 / (variance^1.5), NA_real_),
+    cum_p       = cumsum(prob_sibs),
+    number_q95  = numbers[which(cum_p >= 0.95)[1]],
+    number_q05  = numbers[which(cum_p >= 0.05)[1]]
+  ) %>%
   dplyr::ungroup() %>%
-  dplyr::transmute(age_Focal = focal_age,
-                   expectation = expectation,
-                   variance = variance,
-                   skew = skew,
-                   kin = "Older siblings",
-                   method = "PMF model",
-                   inv_cum_p_95 = ifelse(cum_p >= 0.95 , number, 20 ),
-                   inv_cum_p_05 = ifelse(cum_p >= 0.05 , number, 20 ),
-                   number = number,
-                   prob = prob) %>%
-  group_by(age_Focal) %>%
-  summarise(number_q95 = min(inv_cum_p_95),
-            number_q05 = min(inv_cum_p_05),
-            age_Focal = age_Focal,
-            expectation = expectation,
-            variance = variance,
-            skew = skew,
-            number = number,
-            prob = prob,
-            kin = "Older siblings",
-            method = "PMF model")
+  dplyr::transmute(
+    age_Focal   = focal_age,
+    expectation = expectation,
+    variance    = variance,
+    skew        = skew,
+    number_q95  = number_q95,
+    number_q05  = number_q05,
+    number      = numbers,
+    prob        = prob_sibs,
+    kin         = "Older siblings",
+    method      = "PMF model"
+  )
 OS_comp_df <- rbind(sim_df_OS3,mat_df_OS1)
 OS_comp_df %>% filter(number < 8) %>% mutate(number = factor(number)) %>%
   dplyr::select(age_Focal, prob, number, kin, method) %>%
@@ -177,95 +157,70 @@ df_sim_ys %>% rename(focal_age = Age_Foc, mean_sibs = alive) %>%
   ylim(c(0,1.2)) + ggtitle("Simulation dots vs model blue: Younegr sisters + brothers, Foc born 2000")
 
 ### Numbers
-sim_df_YS2 <- dat_YS %>%
+sim_df_YS3 <- dat_YS %>%
+  dplyr::filter(Alive_Foc == 1) %>%
   dplyr::group_by(Foc_ID, Age_Foc, Sim_No) %>%
-  dplyr::summarise(number = sum(Alive)) %>%
-  dplyr::ungroup() %>%
-  dplyr::group_by(number, Sim_No, Foc_ID, Age_Foc) %>%
-  dplyr::summarise(number = mean(number),
-                   freq_number = n()) %>%
-  dplyr::group_by(number, Age_Foc) %>%
-  dplyr::summarise(rel_number = n()) %>%
-  dplyr::ungroup() %>%
+  dplyr::summarise(number = sum(Alive, na.rm = TRUE), .groups = "drop") %>%
+  dplyr::count(Age_Foc, number, name = "rel_number") %>%
+  dplyr::arrange(Age_Foc, number) %>%
   dplyr::group_by(Age_Foc) %>%
-  dplyr::summarise(normaliser = sum(rel_number),
-                   prob = rel_number/normaliser,
-                   number = number) %>%
+  dplyr::mutate(
+    prob        = rel_number / sum(rel_number),
+    cum_p       = cumsum(prob),
+    expectation = sum(number * prob),
+    s2          = sum(number^2 * prob),
+    s3          = sum(number^3 * prob),
+    variance    = s2 - expectation^2,
+    m3          = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew        = ifelse(variance > 0, m3 / (variance^1.5), NA_real_),
+    number_q95  = number[which(cum_p >= 0.95)[1]],
+    number_q05  = number[which(cum_p >= 0.05)[1]]
+  ) %>%
   dplyr::ungroup() %>%
-  group_by(Age_Foc) %>%
-  dplyr::summarise(X = number*prob,
-                   X2 = number^2*prob,
-                   X3 = number^3*prob,
-                   expectation = sum(X),
-                   variance = sum(X2) - expectation^2,
-                   s2 = sum(X2),
-                   s3 = sum(X3),
-                   m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-                   skew = m3/((variance^(0.5))^(3)),
-                   prob = prob,
-                   cum_p = cumsum(prob),
-                   number = number) %>%
-  ungroup()
-sim_df_YS3 <- sim_df_YS2 %>%
-  dplyr::transmute(age_Focal = Age_Foc,
-                   expectation = expectation,
-                   variance = variance,
-                   skew = skew,
-                   kin = "Younger siblings",
-                   method = "Microsimulation",
-                   inv_cum_p_95 = ifelse(cum_p >= 0.95 , number, 20 ),
-                   inv_cum_p_05 = ifelse(cum_p >= 0.05 , number, 20 ),
-                   number = number,
-                   prob = prob) %>%
-  group_by(age_Focal) %>%
-  summarise(number_q95 = min(inv_cum_p_95),
-            number_q05 = min(inv_cum_p_05),
-            age_Focal = age_Focal,
-            expectation = expectation,
-            variance = variance,
-            skew = skew,
-            number = number,
-            prob = prob,
-            kin = "Younger siblings",
-            method = "Microsimulation")
-
-df_ys_pmf <- df_ys_full
-df_ys_pmf$X <- df_ys_pmf$numbers*df_ys_pmf$prob_sibs
-df_ys_pmf$X2 <- df_ys_pmf$numbers^2*df_ys_pmf$prob_sibs
-df_ys_pmf$X3 <- df_ys_pmf$numbers^3*df_ys_pmf$prob_sibs
-mat_df_YS1 <- df_ys_pmf %>%
+  dplyr::transmute(
+    age_Focal   = Age_Foc,
+    expectation = expectation,
+    variance    = variance,
+    skew        = skew,
+    number_q95  = number_q95,
+    number_q05  = number_q05,
+    number      = number,
+    prob        = prob,
+    kin         = "Younger siblings",
+    method      = "Microsimulation"
+  )
+mat_df_YS1 <- df_ys_full %>%
+  dplyr::mutate(
+    X  = numbers * prob_sibs,
+    X2 = numbers^2 * prob_sibs,
+    X3 = numbers^3 * prob_sibs
+  ) %>%
+  dplyr::arrange(focal_age, numbers) %>%
   dplyr::group_by(focal_age) %>%
-  dplyr::summarise(expectation = sum(X),
-                   s2 = sum(X2),
-                   variance = s2 - expectation^2,
-                   s3 = sum(X3),
-                   m3 = s3 + 2*expectation^3 - 3*expectation*s2,
-                   skew = m3/((variance^(0.5))^(3)),
-                   cum_p = cumsum(prob_sibs),
-                   number = numbers,
-                   prob = prob_sibs) %>%
+  dplyr::mutate(
+    expectation = sum(X),
+    s2          = sum(X2),
+    variance    = s2 - expectation^2,
+    s3          = sum(X3),
+    m3          = s3 + 2 * expectation^3 - 3 * expectation * s2,
+    skew        = ifelse(variance > 0, m3 / (variance^1.5), NA_real_),
+    cum_p       = cumsum(prob_sibs),
+    number_q95  = numbers[which(cum_p >= 0.95)[1]],
+    number_q05  = numbers[which(cum_p >= 0.05)[1]]
+  ) %>%
   dplyr::ungroup() %>%
-  dplyr::transmute(age_Focal = focal_age,
-                   expectation = expectation,
-                   variance = variance,
-                   skew = skew,
-                   kin = "Younger siblings",
-                   method = "PMF model",
-                   inv_cum_p_95 = ifelse(cum_p >= 0.95 , number, 20 ),
-                   inv_cum_p_05 = ifelse(cum_p >= 0.05 , number, 20 ),
-                   number = number,
-                   prob = prob) %>%
-  group_by(age_Focal) %>%
-  summarise(number_q95 = min(inv_cum_p_95),
-            number_q05 = min(inv_cum_p_05),
-            age_Focal = age_Focal,
-            expectation = expectation,
-            variance = variance,
-            skew = skew,
-            number = number,
-            prob = prob,
-            kin = "Younger siblings",
-            method = "PMF model")
+  dplyr::transmute(
+    age_Focal   = focal_age,
+    expectation = expectation,
+    variance    = variance,
+    skew        = skew,
+    number_q95  = number_q95,
+    number_q05  = number_q05,
+    number      = numbers,
+    prob        = prob_sibs,
+    kin         = "Younger siblings",
+    method      = "PMF model"
+  )
 
 YS_comp_df <- rbind(sim_df_YS3, mat_df_YS1)
 YS_comp_df %>% filter(number < 8, age_Focal > 0) %>% mutate(number = factor(number)) %>%
@@ -397,7 +352,7 @@ df_ys_full <-   foreach(age_focal = 0 : 70,
 
                           if(age_focal == 0){ysibs <- c(1, rep(0, 9))}
                           if(age_focal > 0){
-                          ysibs <- ys_PMF_optimised(age_focal,
+                          ysibs <- ys_PMF_optimised_IND(age_focal,
                                                     max(0,(age_focal-mother_fertile_range_max-1)):(age_focal-1),
                                                     mort_female_1938_2070,
                                                     mort_male_1938_2070,
