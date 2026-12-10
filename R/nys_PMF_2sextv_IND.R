@@ -1,12 +1,5 @@
 #' Title Niblings from younger siblings probability mass function (conditional-independence version)
 #'
-#' Nieces/nephews through younger siblings of Focal (g = 2, q = 1). Reproduction at different ages is
-#' conditionally independent given survival paths, at two levels:
-#'  (i)  Focal's mother: given she is alive for exactly the first m sibling births (her death age),
-#'       the sibling cohorts are independent;
-#'  (ii) each younger sibling: given the sibling's death age, her/his niblings born at different ages s2
-#'       are independent (Eq 19 of the paper). J siblings of a cohort are independent copies (G operator).
-#'
 #' @param y Scalar. Age of Focal individual
 #' @param s2_range Vector. Age range of Focal's younger niblings
 #' @param mfvecs,mmvecs,ffvecs,fmvecs Time-dependent lists of mortality/fertility rates (female/male)
@@ -14,7 +7,7 @@
 #' @param birth_ratio Scalar. Ratio of male to females born
 #' @param time Character. Period at which Focal is age y
 #'
-#' @return Matrix (2Q x 1): pmf of number of nieces (first Q) and nephews (last Q)
+#' @return Vector (2Q x 1): pmf of number of nieces (first Q) and nephews (last Q)
 #' @export
 nys_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1L):(2L * Q); Q2 <- 2L * Q
@@ -43,7 +36,6 @@ nys_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
   for (i in seq_along(ffvecs)) fvec_lookup[[as.character(ffvecs[[i]][["year"]])]] <- ffvecs[[i]][["f_vec"]]
   mvec_lookup <- new.env(hash = TRUE)
   for (i in seq_along(fmvecs)) mvec_lookup[[as.character(fmvecs[[i]][["year"]])]] <- fmvecs[[i]][["f_vec"]]
-
   # Parental ages
   pa <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, filter = TRUE, time = time_mother_foc_ch)
   prob_mum <- pa[[1]][["mother_prob"]]
@@ -54,11 +46,10 @@ nys_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
   rho_probs_mat <- matrix(rho_probs, nrow = Q2, ncol = n_ages, byrow = TRUE)
   dist_mat_mum <- Matrix::Matrix(0, nrow = Q2, ncol = n_ages, sparse = TRUE)
   dist_mat_mum[1L, ] <- 1; dist_mat_mum[1L + Q, ] <- 1
-
   delta0 <- c(1, rep(0, Q - 1L)); e2 <- e_vector(2L, Q)
   mother_vec <- c(e_vector(2L, Q), e_vector(2L, Q))
   conv2 <- function(a, b) as.numeric(convoluion_nth(2, list(a, b)))
-  # mixture over prefix scenarios: sum_m p_m * (conv of first m pmfs)   (pmfs in chronological order)
+  # sum_m p_m * (conv of first m pmfs)   (pmfs in chronological order)
   mix_prefix <- function(p_m, pmfs) {
     cum <- delta0; tot <- p_m[1L] * cum
     for (m in seq_along(pmfs)) { cum <- conv2(cum, pmfs[[m]]); tot <- tot + p_m[m + 1L] * cum }
@@ -68,14 +59,12 @@ nys_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
     S_ord <- cummin(pmin(1, S_chron)); S_full <- c(1, S_ord, 0); M <- length(S_chron)
     S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]
   }
-
   # Niece survival blocks to age s2 (female / male), one per s2
   u_nys <- lapply(seq_along(s2_range), function(j) {
     U <- as.matrix(U_kin_death(0L, s2_range[j] - 1L, list(mfvecs, mmvecs), as.character(time_numeric - s2_range[j]), Q))
     list(Female = U[Q_seq, Q_seq], Male = U[Q_seq2, Q_seq2])
   })
-
-  # Memoised Q matrices: producer sex, offspring sex, age, time
+  # Q matrices: producer sex, offspring sex, age, time
   Q_cache <- new.env(hash = TRUE)
   get_Qmat <- function(sex_p, sex_o, age, time_ch) {
     fert_ages <- if (sex_p == "Female") ages_mum else ages_dad
@@ -123,7 +112,7 @@ nys_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
     G
   }
 
-  # Candidate sibling ages (as in original: reproductive age + s2), strictly younger than Focal; chronological order
+  #sibling ages strictly younger than Focal; chronological order
   s1_cands <- sort(unique(as.vector(outer(ages_mum, s2_range, "+"))), decreasing = TRUE)
   s1_cands <- s1_cands[s1_cands < y & s1_cands >= 0]
   mother_pmf_cache <- new.env(hash = TRUE)
@@ -151,10 +140,8 @@ nys_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       keep[k] <- TRUE
       c_f <- as.numeric(Qs %*% e2); c_m <- as.numeric(Qb %*% e2) # sibling-cohort size pmfs GIVEN mother alive
       # Niblings from this cohort: G applied to cohort sizes, sisters and brothers independent given mother alive
-      coh_f[[k]] <- list(Female = conv2(as.numeric(get_G(s1_i[k], "Female", "Female") %*% c_f),
-                                        as.numeric(get_G(s1_i[k], "Male",   "Female") %*% c_m)),
-                         Male   = conv2(as.numeric(get_G(s1_i[k], "Female", "Male") %*% c_f),
-                                        as.numeric(get_G(s1_i[k], "Male",   "Male") %*% c_m)))
+      coh_f[[k]] <- list(Female = conv2(as.numeric(get_G(s1_i[k], "Female", "Female") %*% c_f), as.numeric(get_G(s1_i[k], "Male",   "Female") %*% c_m)),
+                         Male= conv2(as.numeric(get_G(s1_i[k], "Female", "Male") %*% c_f), as.numeric(get_G(s1_i[k], "Male","Male") %*% c_m)))
     }
     idx <- which(keep)
     if (length(idx) == 0L) { dist_mat_mum[, i] <- c(delta0, delta0); next }

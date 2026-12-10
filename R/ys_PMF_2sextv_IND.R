@@ -43,7 +43,6 @@ ys_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     }
   }
 
-  # Main function now...
   # Mother's initial survival vector (assuming mother is alive at Focal's birth)
   mother_vec <- c(e_vector(2L, Q), e_vector(2L, Q))
   # Create look-up for fertility vectors (f_vecs)
@@ -97,26 +96,15 @@ ys_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
   for (idx in seq_along(actual_ages_of_mothering)) {
     age_to_index[[as.character(actual_ages_of_mothering[idx])]] <- idx
   }
-
-  # Cache mother PMFs (U_kin_death(b_foc, b_ys-1) %*% mother_vec)
   mother_pmf_cache <- new.env(hash = TRUE, size = n_ages * length(s1_range))
-
-  # NOTE (conditional independence): births in different years are NOT independent marginally,
-  # because they share the mother's survival path. Conditional on the mother being alive, the
-  # per-year birth-and-survival pmfs are independent. We therefore condition on m = the number
-  # of sibling-birth years (in chronological order) for which the mother is alive, convolve the
-  # first m conditionally independent pmfs, and mix over m with P(M = m).
   birth_order <- order(s1_range, decreasing = TRUE)  # chronological: larger s1 = earlier birth
   M <- length(s1_range)
   delta0 <- c(1, rep(0, Q - 1L))
 
-  #### Main loop over ages of mother when she had Focal:
   for (i in seq_len(n_ages)) {
     mum_age_foc <- actual_ages_of_mothering[i]
     age_mum_ys_vec <- age_matrix[i, ]
     valid_conditions <- valid_conditions_matrix[i, ]
-
-    # Mother's probability of being alive at each sibling birth, given alive at Focal's birth
     S_alive <- numeric(M)
     for (j in seq_len(M)) {
       cache_key <- paste(mum_age_foc, age_mum_ys_vec[j], time_mother_foc_ch, sep = "_")
@@ -131,7 +119,7 @@ ys_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     S_full <- c(1, S_ord, 0)
     p_m <- S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]  # P(alive for exactly m births), m = 0..M
 
-    # Conditional pmfs for each birth year GIVEN the mother is alive at that birth
+    # Conditional pmfs for each birth year -- gives -- the mother is alive at that birth
     cond_pmf <- lapply(seq_len(M), function(j) {
       age_mum_ys <- age_mum_ys_vec[j]; time_mother_ys_ch <- time_mother_ys_ch_values[j]
       if (valid_conditions[j]) {
@@ -150,8 +138,7 @@ ys_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
       list(sis = delta0, bro = delta0)
     })
     cond_pmf <- cond_pmf[birth_order]
-
-    # Mix over mother's survival scenario m; within each scenario, convolve independent pieces
+    # Mix over mother's survival scenario m; within each scenario, theb convolve independent pieces
     cum_sis <- delta0; cum_bro <- delta0
     scen <- function(s, b) if (combined_sex) convoluion_nth(2, list(s, b)) else c(s, b)
     tot <- p_m[1L] * scen(cum_sis, cum_bro)
@@ -162,7 +149,6 @@ ys_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     }
     dist_mat_mum[, i] <- tot
   }
-  # Final: times the PMFs by probabilities of ancestral events, and sum!
   matrix_result <- (dist_mat_mum * rho_probs_mat) %*% rep(1, ncol(dist_mat_mum))
   return(matrix_result)
 }

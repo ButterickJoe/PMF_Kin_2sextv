@@ -1,11 +1,5 @@
 #' Title Niblings from older siblings probability mass function (conditional-independence version)
 #'
-#' Nieces/nephews through older siblings of Focal (g = 2, q = 1, Eq. 28). For each older sibling
-#' cohort (present age s1 > y, born at t - s1 to mother aged (b1 + y) - s1), reproduction of a
-#' single sibling across chronological ages a = s1 - s2 (yielding niblings of present age s2) is
-#' conditionally independent given that sibling's survival path, and J siblings in the cohort are
-#' independent copies (G operator). Across independent older sibling cohorts s1, counts convolve.
-#'
 #' @param y Scalar. Age of Focal individual
 #' @param s2_range Vector. Age range of Focal's older niblings
 #' @param mfvecs,mmvecs,ffvecs,fmvecs Time-dependent lists of mortality/fertility rates (female/male)
@@ -72,7 +66,7 @@ nos_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
   delta0 <- c(1, rep(0, Q - 1L)); e2 <- e_vector(2L, Q)
   mother_vec <- c(e_vector(2L, Q), e_vector(2L, Q))
   conv2 <- function(a, b) { as.numeric(convoluion_nth(2L, list(a, b))) }
-  # Mixture over prefix scenarios: sum_m p_m * (conv of first m pmfs) in chronological order
+  # Big sum_m p_m * (conv of first m pmfs)
   mix_prefix <- function(p_m, pmfs) {
     cum <- delta0; tot <- p_m[1L] * cum
     for (m in seq_along(pmfs)) {
@@ -137,11 +131,7 @@ nos_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
   get_G <- function(s1, sex_p, sex_o) {
     key <- paste(s1, sex_p, sex_o, sep = "_"); G <- G_cache[[key]]
     if (!is.null(G)) return(G)
-
-    a_all <- s1 - s2_range
-    valid_j <- which(a_all >= 0)
-    chron <- valid_j[order(a_all[valid_j])] # reproduce at youngest age first
-
+    a_all <- s1 - s2_range; valid_j <- which(a_all >= 0); chron <- valid_j[order(a_all[valid_j])] # reproduce at youngest age first
     pmfs <- list()
     S <- numeric(0)
     for (j in chron) {
@@ -163,7 +153,6 @@ nos_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
     G_cache[[key]] <- G
     G
   }
-
   # Main loop over maternal ages b1 when Focal is born
   for (i in seq_len(n_ages)) {
     mum_age_foc <- ages_mum[i]
@@ -175,33 +164,21 @@ nos_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, Q
       dist_mat_mum[, i] <- c(delta0, delta0)
       next
     }
-
     s1_i <- s1_cands[ok]
     b_os_i <- b_os_vec[ok]
-
     niece_cohorts <- list()
     neph_cohorts <- list()
-
     for (k in seq_along(ok)) {
       t_sib_birth_ch <- as.character(time_numeric - s1_i[k])
       sib_pmfs <- get_sib_birth_pmfs(b_os_i[k], t_sib_birth_ch)
       if (is.null(sib_pmfs)) next
-
       # Survival of older sibling cohort from birth (t - s1) to present (time t)
       U_curr <- as.matrix(U_kin_death(0L, s1_i[k] - 1L, list(mfvecs, mmvecs), t_sib_birth_ch, Q))
       c_f <- as.numeric(U_curr[Q_seq, Q_seq] %*% sib_pmfs$Female)
       c_m <- as.numeric(U_curr[Q_seq2, Q_seq2] %*% sib_pmfs$Male)
-
-      niece_cohorts[[length(niece_cohorts) + 1L]] <- conv2(
-        as.numeric(get_G(s1_i[k], "Female", "Female") %*% c_f),
-        as.numeric(get_G(s1_i[k], "Male", "Female") %*% c_m)
-      )
-      neph_cohorts[[length(neph_cohorts) + 1L]] <- conv2(
-        as.numeric(get_G(s1_i[k], "Female", "Male") %*% c_f),
-        as.numeric(get_G(s1_i[k], "Male", "Male") %*% c_m)
-      )
+      niece_cohorts[[length(niece_cohorts) + 1L]] <- conv2(as.numeric(get_G(s1_i[k], "Female", "Female") %*% c_f),as.numeric(get_G(s1_i[k], "Male", "Female") %*% c_m)      )
+      neph_cohorts[[length(neph_cohorts) + 1L]] <- conv2(as.numeric(get_G(s1_i[k], "Female", "Male") %*% c_f),as.numeric(get_G(s1_i[k], "Male", "Male") %*% c_m)      )
     }
-
     tot_niece <- if (length(niece_cohorts) == 0L) delta0 else as.numeric(convoluion_nth(length(niece_cohorts), niece_cohorts))
     tot_neph  <- if (length(neph_cohorts) == 0L) delta0 else as.numeric(convoluion_nth(length(neph_cohorts), neph_cohorts))
     dist_mat_mum[, i] <- c(tot_niece, tot_neph)

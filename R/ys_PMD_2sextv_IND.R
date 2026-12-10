@@ -1,6 +1,4 @@
-# Helper to compute conditional probabilities of mother's death age d >= b1,
-# given mother is alive at age b1 at time t_foc_birth (time - y).
-# Returns a list with ages `d_ages` and probabilities `probs` summing to 1.
+
 calc_maternal_death_probs <- function(b1, max_age, mfvecs, t_foc_birth, fvec_lookup) {
   d_ages <- b1:max_age
   n_d <- length(d_ages)
@@ -20,7 +18,6 @@ calc_maternal_death_probs <- function(b1, max_age, mfvecs, t_foc_birth, fvec_loo
       probs[idx] <- cum_surv * q_val
       cum_surv <- cum_surv * u_val
     } else {
-      # Remaining probability mass for surviving through max_age
       probs[idx] <- cum_surv
     }
   }
@@ -28,8 +25,6 @@ calc_maternal_death_probs <- function(b1, max_age, mfvecs, t_foc_birth, fvec_loo
   list(d_ages = d_ages, probs = probs)
 }
 
-# Mother's survival state vector at age x = b1 + y - s1 given death age d_f
-# Assumes index 1 = dead/0, index 2 = alive/1 (matching c(e_vector(2L, Q), e_vector(2L, Q)))
 mother_state_at_age <- function(d_f, repro_age, Q) {
   alive <- as.integer(d_f > repro_age)
   state_idx <- if (alive == 1L) 2L else 1L

@@ -1,6 +1,4 @@
-# Helper to compute conditional probabilities of mother's death age d >= b1,
-# given mother is alive at age b1 at time t_foc_birth (time - y).
-# Returns a list with ages `d_ages` and probabilities `probs` summing to 1.
+
 calc_maternal_death_probs <- function(b1, max_age, mfvecs, t_foc_birth, fvec_lookup) {
   d_ages <- b1:max_age
   n_d <- length(d_ages)
@@ -28,26 +26,12 @@ calc_maternal_death_probs <- function(b1, max_age, mfvecs, t_foc_birth, fvec_loo
   list(d_ages = d_ages, probs = probs)
 }
 
-# Mother's survival state vector at age x = b1 + y - s1 given death age d_f
-# Assumes index 1 = dead/0, index 2 = alive/1 (matching c(e_vector(2L, Q), e_vector(2L, Q)))
 mother_state_at_age <- function(d_f, repro_age, Q) {
   alive <- as.integer(d_f > repro_age)
   state_idx <- if (alive == 1L) 2L else 1L
   c(e_vector(state_idx, Q), e_vector(state_idx, Q))
 }
-#' Title Younger siblings conditional probability of death function (updated lineage)
-#'
-#' @param y Scalar. Age of Focal individual
-#' @param mfvecs List. Time-dependent list of age-specific mortality rates for females
-#' @param mmvecs List. Time-dependent list of age-specific mortality rates for males
-#' @param ffvecs List. Time-dependent list of age-specific fertility rates for females
-#' @param fmvecs List. Time-dependent list of age-specific fertility rates for males
-#' @param Q Scalar. Block length / kin-count dimension
-#' @param birth_ratio Scalar. Ratio of male to females born
-#' @param time Character or numeric. Current time period corresponding to Focal age y
-#'
-#' @return List containing conditional death pmf and conditional born pmf
-#' @export
+
 #' Title Younger siblings conditional probability of death function (updated lineage)
 #'
 #' @param y Scalar. Age of Focal individual

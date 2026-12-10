@@ -1,18 +1,7 @@
-# =====================================================================================================
-# Aunts & uncles (g = 1, q = 2): conditional-independence versions
-#
-# Focal's grandmother (the q-th ancestor) has her children at different ages.
-#  * OLDER aunts/uncles (born before the parent): the grandmother is known to be alive (she later produces the
-#    parent), so births at earlier ages are independent. No conditioning on her death age is needed (Section 2.9).
-#  * YOUNGER aunts/uncles (born after the parent): births at different ages share the grandmother's survival path.
-#    Conditional on her age of death (equivalently, the number m of post-parent birth years she survives for), the
-#    cohorts are independent; we convolve within each scenario and mix over scenarios with weights P(m) (Eq 26).
-# =====================================================================================================
 
 .prefix_weights <- function(S_chron) {
-  # S_chron: P(alive) at successive (chronological) events, relative to being alive at the start
   S_ord <- cummin(pmin(1, S_chron)); S_full <- c(1, S_ord, 0); M <- length(S_chron)
-  S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]            # P(alive for exactly the first m events), m = 0..M
+  S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]            # P(alive for first m events)
 }
 .mix_prefix <- function(p_m, pmfs, Q) {
   delta0 <- c(1, rep(0, Q - 1L)); cum <- delta0; tot <- p_m[1L] * cum
@@ -45,7 +34,7 @@
       gcache[[gkey]] <- v
     }
     S[k] <- as.numeric(v[2L])
-    # Cohort-size pmfs GIVEN grandmother alive at that birth
+    # Cohort-size pmfs -- givcewb  grandmother alive at that birth
     qkey <- paste(age, tch, sep = "_")
     qq <- qcache[[qkey]]
     if (is.null(qq)) {
@@ -61,11 +50,6 @@
   list(aunts = .mix_prefix(p_m, aunt_p, Q), uncles = .mix_prefix(p_m, unc_p, Q))
 }
 
-# ---------------------------------------- OLDER (unchanged logic) ----------------------------------------
-#' NOTE: older aunts/uncles are born while the grandmother is alive by construction (she later produces the parent),
-#' so births at different ages are already independent and no conditioning on her death age is required (Section 2.9).
-#' The logic below is therefore unchanged from the original.
-#' Title Older aunts & uncles probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
 #' @param s1_range Vector. Age range of Focal's older aunts & uncles
@@ -82,18 +66,9 @@
 #' @export
 #'
 oa_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q, birth_ratio, time) {
-
-  # Extract results using efficient indexing
   Q_seq <- seq_len(Q); Q_seq2 <- (Q + 1):(2*Q)
-
-  # Pre-compute all time variables once
   time_numeric <- as.numeric(time); time_mother_foc <- time_numeric - y; time_mother_foc_ch <- as.character(time_mother_foc)
-
-  # Cache max fertile age calculation
   max_age_fertile <- max(which(ffvecs[[2]][["f_vec"]] > 0), which(fmvecs[[2]][["f_vec"]] > 0))
-
-
-  # --- Internal Padding
   create_padding_optimized <- function(base_list, padding) {
     base_item <- base_list[[1]]; base_year <- base_item[["year"]]
     years <- base_year - seq_len(padding)
@@ -118,26 +93,19 @@ oa_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
       fmvecs <- create_padding_optimized(fmvecs, padding)
     }
   }
-
   # Pre-compute reproduction probabilities
   time_dep_repro_probs <- prob_ages_parents(list(mfvecs, mmvecs), list(ffvecs, fmvecs), birth_ratio, FALSE, NULL)
   female_line <- time_dep_repro_probs[[1]]; male_line <- time_dep_repro_probs[[2]]
 
-  # Create lookup table for time indices (major optimization)
   year_lookup <- setNames(seq_along(female_line), sapply(female_line, function(x) as.character(x[["year"]])))
   t_focal_born_index <- year_lookup[time_mother_foc_ch]
   probable_ages_of_b2 <- female_line[[t_focal_born_index]][["mother_prob"]]
   actual_ages_of_b2 <- which(probable_ages_of_b2 > 0) - 1
-
-  # Pre-allocate result structure
   list_a_unique <- vector("list", 2)
-
-  # Pre-compute all time-related values outside loops
   s1_range_len <- length(s1_range)
   time_gran_oa_values <- time_numeric - s1_range
   time_gran_oa_ch_values <- as.character(time_gran_oa_values)
 
-  # Create comprehensive lookup tables using base R
   unique_times <- unique(time_gran_oa_ch_values)
   newborn_oaunt_cache <- setNames(vector("list", length(unique_times)), unique_times)
   newborn_ounc_cache <- setNames(vector("list", length(unique_times)), unique_times)
@@ -149,18 +117,15 @@ oa_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     }
   }
 
-  # Pre-compute death probabilities for all s1_range values
   U_prob_aunt_cache <- lapply(seq_along(s1_range), function(j) {
     s1 <- s1_range[j]
     time_gran_oa_ch <- time_gran_oa_ch_values[j]
     U_kin_death(0, s1 , list(mfvecs, mmvecs), time_gran_oa_ch, Q)
   })
 
-  # Process both sexes with vectorized operations
   for(sex_idx in 1:2) {
     sex_type <- c("f", "m")[sex_idx]
 
-    # Get probable ages based on sex
     probable_ages_of_b1 <- if(sex_type == "f") {
       female_line[[t_focal_born_index]][["mother_prob"]]
     } else {
@@ -168,19 +133,15 @@ oa_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     }
     actual_ages_of_b1 <- which(probable_ages_of_b1 > 0) - 1
 
-    # Create combinations
     combs_df <- expand.grid(age_b1_focal = actual_ages_of_b1, age_b2_b1 = actual_ages_of_b2, stringsAsFactors = FALSE)
 
-    # Vectorized
     combs_df$prob_mother <- probable_ages_of_b1[combs_df$age_b1_focal + 1]
     combs_df$time_b2_b1 <- time_numeric - (y + combs_df$age_b1_focal)
     combs_df$time_b2_b1_ch <- as.character(combs_df$time_b2_b1)
 
-    # Vectorized probability
     unique_times_b2 <- unique(combs_df$time_b2_b1_ch)
     time_indices_b2 <- setNames(year_lookup[unique_times_b2], unique_times_b2)
 
-    # Vectorized probability
     combs_df$prob_gran <- vapply(seq_len(nrow(combs_df)), function(i) {
       time_ch <- combs_df$time_b2_b1_ch[i]
       age_b2 <- combs_df$age_b2_b1[i]
@@ -199,10 +160,10 @@ oa_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     # Pre-allocate
     dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = 2*Q, ncol = n_combs), sparse = TRUE)
     dist_mat_gran[c(1, 1 + Q), ] <- 1
-    # Extract vectors for vectorized operations
+
     b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
     time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
-    # Conditioning loop
+
     for(i in seq_len(n_combs)) {
       ## conditional ages of mother and grandmother in ancestral sequence
       b_2con <- b2_vals[i]; b_1con <- b1_vals[i]

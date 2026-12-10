@@ -1,16 +1,6 @@
-# =====================================================================================================
-# Aunts & uncles (g = 1, q = 2): conditional-independence versions
-#
-# Focal's grandmother (the q-th ancestor) has her children at different ages.
-#  * OLDER aunts/uncles (born before the parent): the grandmother is known to be alive (she later produces the
-#    parent), so births at earlier ages are independent. No conditioning on her death age is needed (Section 2.9).
-#  * YOUNGER aunts/uncles (born after the parent): births at different ages share the grandmother's survival path.
-#    Conditional on her age of death (equivalently, the number m of post-parent birth years she survives for), the
-#    cohorts are independent; we convolve within each scenario and mix over scenarios with weights P(m) (Eq 26).
-# =====================================================================================================
+
 
 .prefix_weights <- function(S_chron) {
-  # S_chron: P(alive) at successive (chronological) events, relative to being alive at the start
   S_ord <- cummin(pmin(1, S_chron)); S_full <- c(1, S_ord, 0); M <- length(S_chron)
   S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]            # P(alive for exactly the first m events), m = 0..M
 }
@@ -45,7 +35,7 @@
       gcache[[gkey]] <- v
     }
     S[k] <- as.numeric(v[2L])
-    # Cohort-size pmfs GIVEN grandmother alive at that birth
+    # Cohort-size pmfs
     qkey <- paste(age, tch, sep = "_")
     qq <- qcache[[qkey]]
     if (is.null(qq)) {
@@ -61,7 +51,6 @@
   list(aunts = .mix_prefix(p_m, aunt_p, Q), uncles = .mix_prefix(p_m, unc_p, Q))
 }
 
-# ---------------------------------------- YOUNGER ----------------------------------------
 #' Title Younger aunts & uncles probability mass function
 #'
 #' @param y Scalar. Age of Focal individual
@@ -172,7 +161,6 @@ ya_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
     # Pre-allocate result matrix
     dist_mat_gran <- Matrix::Matrix(matrix(0, nrow = Q2, ncol = n_combs), sparse = TRUE)
     dist_mat_gran[c(1L, 1L + Q), ] <- 1
-    # Extract vectors
     b1_vals <- combs_df$age_b1_focal; b2_vals <- combs_df$age_b2_b1
     time_gran_mother_ch_vals <- combs_df$time_b2_b1_ch
     ctx <- list(y = y, s1_range = s1_range, mfvecs = mfvecs, mmvecs = mmvecs, Q = Q, birth_ratio = birth_ratio,
@@ -187,11 +175,10 @@ ya_PMF_optimised_IND <- function(y, s1_range, mfvecs, mmvecs, ffvecs, fmvecs, Q,
       tot_aunts <- res$aunts; tot_uncles <- res$uncles
       dist_mat_gran[, i] <- c(tot_aunts, tot_uncles) ## convoution of ages in s1_range gives total pmf (still conditional on b1,b2)
     }
-    # Optimized final matrix operations
+
     matrix_result <- (dist_mat_gran * rho_probs_mat) %*% Matrix::Matrix(rep(1, ncol(dist_mat_gran)), sparse = TRUE)
     list_a_unique[[sex_idx]] <- matrix_result
   }
-  # Going clockwise: aunts from mother's mother, uncles from mother's mother, aunts from father's mother, uncles from father's mother
   pmf_f_ff <- list_a_unique[[1L]][Q_seq]; pmf_m_ff <- list_a_unique[[1L]][Q_seq2]
   pmf_f_mf <- list_a_unique[[2L]][Q_seq]; pmf_m_mf <- list_a_unique[[2L]][Q_seq2]
   # Final convolutions over lines of ascent which are independent (over different age-bases and probabilities)
