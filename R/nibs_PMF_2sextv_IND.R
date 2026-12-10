@@ -1,10 +1,5 @@
 #' Title Combined niblings probability mass function (conditional-independence version)
 #'
-#' Computes the combined PMF of nieces (first Q) and nephews (last Q) of present ages in
-#' `s2_range` arising from both younger siblings (s1 < y) and older siblings (s1 > y) of Focal,
-#' conditioning on maternal age at Focal's birth and applying conditional-independence survival
-#' mixtures (`mix_prefix` / `prefix_weights`) and cohort replication (`G` operator).
-#'
 #' @param y Scalar. Age of Focal individual
 #' @param s2_range Vector. Age range of Focal's niblings (combined younger and older)
 #' @param mfvecs,mmvecs,ffvecs,fmvecs Time-dependent lists of mortality/fertility rates (female/male)
@@ -21,8 +16,6 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
   s2_range <- sort(unique(as.integer(s2_range)))
   time_numeric <- as.numeric(time)
   time_mother_foc_ch <- as.character(time_numeric - y)
-
-  # Initial parental age check to determine backcasting horizon
   pa_init <- prob_ages_parents(
     list(mfvecs, mmvecs),
     list(ffvecs, fmvecs),
@@ -91,13 +84,11 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
   dist_mat_mum <- Matrix::Matrix(0, nrow = Q2, ncol = n_ages, sparse = TRUE)
   dist_mat_mum[1L, ] <- 1
   dist_mat_mum[1L + Q, ] <- 1
-
   delta0 <- c(1, rep(0, Q - 1L))
   e2 <- e_vector(2L, Q)
   mother_vec <- c(e_vector(2L, Q), e_vector(2L, Q))
   conv2 <- function(a, b) as.numeric(convoluion_nth(2L, list(a, b)))
-
-  # Mixture over prefix scenarios: sum_m p_m * (conv of first m pmfs) in chronological order
+  #sum_m p_m * (conv of first m pmfs) in chronological order
   mix_prefix <- function(p_m, pmfs) {
     cum <- delta0
     tot <- p_m[1L] * cum
@@ -107,14 +98,12 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     }
     tot
   }
-
   prefix_weights <- function(S_chron) {
     S_ord <- cummin(pmin(1, S_chron))
     S_full <- c(1, S_ord, 0)
     M <- length(S_chron)
     S_full[seq_len(M + 1L)] - S_full[2L:(M + 2L)]
   }
-
   # Nibling survival blocks to age s2 (female / male), one per s2 in s2_range
   u_nibs <- lapply(seq_along(s2_range), function(j) {
     U <- as.matrix(U_kin_death(
@@ -127,7 +116,7 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     list(Female = U[Q_seq, Q_seq], Male = U[Q_seq2, Q_seq2])
   })
 
-  # Memoised Q matrices: producer sex, offspring sex, age, time
+  # Q matrices: producer sex, offspring sex, age, time
   Q_cache <- new.env(hash = TRUE, parent = emptyenv())
   get_Qmat <- function(sex_p, sex_o, age, time_ch) {
     fert_ages <- if (sex_p == "Female") ages_mum else ages_dad
@@ -142,8 +131,7 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     }
     out
   }
-
-  # Memoised newborn sibling pmfs for a female mother at age mum_age_os and birth year time_ch
+  # ewborn sibling pmfs for a female mother at age mum_age_os and birth year time_ch
   sib_birth_cache <- new.env(hash = TRUE, parent = emptyenv())
   get_sib_birth_pmfs <- function(mum_age_os, time_ch) {
     f_vec <- fvec_lookup[[time_ch]]
@@ -158,8 +146,7 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     }
     out
   }
-
-  # Memoised sibling survival from birth (time t - s1) to reproductive age a
+  # sibling survival from birth (time t - s1) to reproductive age a
   surv_cache <- new.env(hash = TRUE, parent = emptyenv())
   sib_alive_prob <- function(sex_p, s1, a) {
     if (a <= 0) return(1)
@@ -172,18 +159,15 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     }
     out
   }
-
   # G matrix for a sibling cohort born s1 years ago (sex_p) -> niblings of sex_o (aged in s2_range)
   G_cache <- new.env(hash = TRUE, parent = emptyenv())
   get_G <- function(s1, sex_p, sex_o) {
     key <- paste(s1, sex_p, sex_o, sep = "_")
     G <- G_cache[[key]]
     if (!is.null(G)) return(G)
-
     a_all <- s1 - s2_range
     valid_j <- which(a_all >= 0)
     chron <- valid_j[order(a_all[valid_j])]
-
     pmfs <- list()
     S <- numeric(0)
     for (j in chron) {
@@ -193,7 +177,6 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
       pmfs[[length(pmfs) + 1L]] <- as.numeric(u_nibs[[j]][[sex_o]] %*% base)
       S <- c(S, sib_alive_prob(sex_p, s1, a_all[j]))
     }
-
     phi <- if (length(pmfs) == 0L) delta0 else mix_prefix(prefix_weights(S), pmfs)
     G <- matrix(0, Q, Q)
     pw <- delta0
@@ -206,20 +189,17 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     G
   }
 
-  # Candidate sibling ages across younger (s1 < y) and older (s1 > y) cohorts
+  # sibling ages across younger (s1 < y) and older (s1 > y) cohorts
   s1_ys_cands <- sort(unique(as.vector(outer(ages_mum, s2_range, "+"))), decreasing = TRUE)
   s1_ys_cands <- s1_ys_cands[s1_ys_cands < y & s1_ys_cands >= 0]
-
   max_mum_age <- if (n_ages > 0L) max(ages_mum) else 0L
   s1_os_cands <- seq.int(from = as.integer(y) + 1L, to = as.integer(max_mum_age + y))
   s1_os_cands <- s1_os_cands[s1_os_cands > y]
-
   mother_pmf_cache <- new.env(hash = TRUE, parent = emptyenv())
-
   for (i in seq_len(n_ages)) {
     mum_age_foc <- ages_mum[i]
 
-    # --- A. Younger siblings (s1 < y) ---
+    # Younger siblings
     b_ys_vec <- mum_age_foc + y - s1_ys_cands
     ok_ys <- which(b_ys_vec %in% ages_mum)
     if (length(ok_ys) == 0L) {
@@ -272,7 +252,7 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
       }
     }
 
-    # --- B. Older siblings (s1 > y) ---
+    # Older siblings (s1 > y)
     b_os_vec <- mum_age_foc + y - s1_os_cands
     ok_os <- which((s1_os_cands > y) & (b_os_vec %in% ages_mum))
     if (length(ok_os) == 0L) {
@@ -281,7 +261,6 @@ nibs_PMF_optimised_IND <- function(y, s2_range, mfvecs, mmvecs, ffvecs, fmvecs, 
     } else {
       s1_o <- s1_os_cands[ok_os]
       b_o  <- b_os_vec[ok_os]
-
       niece_os_cohorts <- list()
       neph_os_cohorts  <- list()
 
